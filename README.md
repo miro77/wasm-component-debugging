@@ -195,3 +195,13 @@ debugger/              patch for wasmtime's debug server, its build script and t
 .vscode/               launch configurations, tasks and settings
 .cargo/config.toml     target, linker and runner for wasm32-wasip3
 ```
+
+## License
+
+Apache License 2.0, see `LICENSE`.
+
+Two parts come from other projects. `debugger/multi-memory.patch` is a change
+to wasmtime's debug server, and `debugger/gdbstub-52.0.0-rc.1.wasm` is built
+from wasmtime's sources with that patch applied. The WASI definitions in
+`wit/deps` are copied from the StarlingMonkey repository. Both projects are
+under the Apache License 2.0 with LLVM exceptions.
