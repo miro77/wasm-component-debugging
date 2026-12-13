@@ -1,0 +1,13 @@
+[package]
+name = "wasi-test"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+futures = "0.3"
+wasip3 = { version = "0.11.0", features = ["async-spawn"] }
+wit-bindgen = "0.64"
+
+[profile.dev]
+opt-level = 0
+debug = true

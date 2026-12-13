@@ -1,0 +1,197 @@
+# wasm-component-debugging
+
+Source-level debugging of WebAssembly components that run in
+[wasmtime](https://wasmtime.dev), from VS Code: breakpoints, stepping, call
+stack and variables in Rust, C++, Python and JavaScript, including programs
+in which all four languages call each other.
+
+The Rust programs target WASI 0.3 (`wasm32-wasip3`). This is a research
+project: it depends on a release candidate of wasmtime and on a patched debug
+server, and the tool versions below are the ones it was worked out with.
+
+## Demos
+
+| Demo | Sources | What it shows |
+| --- | --- | --- |
+| `wasi-test` | `src/main.rs` | Rust with cooperative threads (`std::thread`) |
+| `async-demo` | `src/bin/async-demo.rs` | Rust async: host timers, joined futures, a spawned task, a component-model stream |
+| `polyglot` | `src/bin/polyglot.rs`, `cpp/text_stats.cpp` | Rust calls C++ |
+| `polyglot-py` | `src/bin/polyglot-py.rs`, `cpp/text_stats.cpp`, `python/text_tools.py` | Rust calls C++ and Python |
+| `polyglot-js` | `src/bin/polyglot-js.rs`, `cpp/text_stats.cpp`, `js/text_format.js` | Rust calls C++ and JavaScript |
+| `polyglot-chain` | `src/bin/polyglot-chain.rs`, `cpp/text_report.cpp`, `python/text_headline.py`, `js/text_format.js` | Rust calls C++, which calls Python, which calls JavaScript |
+
+In the polyglot demos every language is a component of its own. Their
+interfaces are in `wit/polyglot.wit`, and `build-polyglot.sh` composes the
+components into one program.
+
+## Requirements
+
+Developed on Linux (WSL2). The scripts need `bash`, `ss` and `pkill`.
+
+| Tool | Version | Where the project looks for it | Override |
+| --- | --- | --- | --- |
+| Rust | 1.100.1 with target `wasm32-wasip3` | `rust-toolchain.toml` (rustup installs it) | |
+| wasi-sdk | 34.0 | `~/wasi-sdk-34.0` | `WASI_SDK`, and see below |
+| wasmtime, to run | 50.0.1 works | `wasmtime` on `PATH` | |
+| wasmtime, to debug | 52 or later (52.0.0-rc.1) | `~/wasmtime-v52.0.0-rc.1-x86_64-linux/wasmtime` | `WASMTIME` |
+| wit-bindgen CLI | 0.64.1 | `~/wasi-component-tools/wit-bindgen-0.64.1` | `WIT_BINDGEN` |
+| wac | 0.12.1 | `~/wasi-component-tools/wac-0.12.1` | `WAC` |
+| componentize-py | 0.26.0 | `~/wasi-component-tools/componentize-py/bin/componentize-py` | `COMPONENTIZE_PY` |
+| componentize-js | 0.25.0 | `~/wasi-component-tools/js/node_modules/.bin/componentize-js` | `COMPONENTIZE_JS` |
+
+The last four are only needed for the polyglot demos, componentize-py and
+componentize-js only for the demos with Python and JavaScript.
+
+`.cargo/config.toml` names the wasi-sdk linker and sysroot by absolute path.
+Change both paths there if your wasi-sdk is somewhere else. The comment in
+that file explains why the Rust programs link against the wasi-sdk sysroot
+(cooperative threads).
+
+VS Code extensions (also listed in `.vscode/extensions.json`):
+
+- CodeLLDB (`vadimcn.vscode-lldb`) 1.12 or later, for Rust and C++
+- Python Debugger (`ms-python.debugpy`), for Python
+- StarlingMonkey Debugger (`bytecodealliance.starlingmonkey-debugger`), for JavaScript
+
+## Build and run
+
+The two Rust-only demos:
+
+```sh
+cargo run --bin wasi-test
+cargo run --bin async-demo
+```
+
+The polyglot demos. A Rust program of these cannot run alone, because it
+imports the interfaces of the other components, so `cargo run` does not work
+for them:
+
+```sh
+./build-polyglot.sh          # Rust + C++               -> target/polyglot/polyglot.wasm
+./build-polyglot.sh py       # Rust + C++ + Python      -> target/polyglot/polyglot-py.wasm
+./build-polyglot.sh js       # Rust + C++ + JavaScript  -> target/polyglot/polyglot-js.wasm
+./build-polyglot.sh chain    # Rust -> C++ -> Python -> JavaScript
+                             #                          -> target/polyglot/polyglot-chain.wasm
+
+wasmtime run -W component-model-threading target/polyglot/polyglot-chain.wasm
+```
+
+`-W component-model-threading` is required: wasmtime refuses to load the
+programs without it. `cargo run` adds it (`runner` in `.cargo/config.toml`).
+
+## Debug in VS Code
+
+Open the folder, choose a configuration in *Run and Debug* and press F5. Each
+configuration builds the program, starts it under wasmtime's debug server and
+attaches. The program runs to your first breakpoint.
+
+| Configuration | Breakpoints work in |
+| --- | --- |
+| Debug threads demo (wasi-test) | Rust |
+| Debug async demo (async-demo) | Rust |
+| Debug Rust + C++ demo (polyglot) | Rust, C++ |
+| Debug Rust + C++ + Python demo (polyglot-py) | Rust, C++ |
+| Debug Rust + C++ + JavaScript demo (polyglot-js) | Rust, C++ |
+| Debug Rust -> C++ -> Python -> JavaScript demo (polyglot-chain) | Rust, C++ |
+| Debug Rust + C++ + Python with Python debugger (polyglot-py) | Rust, C++, Python |
+| Debug Rust + C++ + JavaScript with JavaScript debugger (polyglot-js) | Rust, C++, JavaScript |
+| Debug Rust -> C++ -> Python -> JavaScript with all debuggers (polyglot-chain) | Rust, C++, Python, JavaScript |
+
+The last three are compounds: they run two or three debug sessions on the
+same program. The Python and the JavaScript session appear when the program
+first calls into that language.
+
+Without VS Code, for Rust and C++, with an LLDB that has the Wasm plugin:
+
+```sh
+./debug-server.sh wasi-test                        # or a path: target/polyglot/polyglot.wasm
+lldb -o 'process connect --plugin wasm connect://127.0.0.1:1234'
+```
+
+`./debug-server.sh stop` ends a server that is left on the port.
+
+## How it works
+
+No single debugger covers all four languages, so each language has its own:
+
+| Language | Debugger in VS Code | It talks to | Port |
+| --- | --- | --- | --- |
+| Rust, C++ | CodeLLDB | wasmtime's debug server (gdbstub) | 1234 |
+| Python | Python Debugger, attach | `python/wasm_debugger.py` inside the Python component | 5678 |
+| JavaScript | StarlingMonkey Debugger | the StarlingMonkey engine inside the JavaScript component | chosen by the extension |
+
+**Rust and C++.** `debug-server.sh` starts wasmtime with its debug server.
+wasmtime waits for a debugger before it executes any guest code. LLDB
+connects and reads the DWARF debug information of the Rust and C++ code.
+
+**Several components.** Every component has its own linear memory, and LLDB
+does not say which one an address belongs to. wasmtime's own debug server
+reads every address from the memory of the first component, so the variables
+of the other components show `read memory failed` or wrong values.
+`debugger/multi-memory.patch` corrects that: the server reads from the memory
+of the component whose frame the debugger is looking at.
+`debugger/gdbstub-52.0.0-rc.1.wasm` is that server, built for wasmtime
+52.0.0-rc.1, and `debug-server.sh` uses it when it is there.
+`debugger/build.sh` builds it again, which is necessary for any other
+wasmtime version.
+
+**Python.** LLDB cannot stop in Python code, and debugpy cannot run in a
+component because it needs threads. `python/wasm_debugger.py` is a small
+debugger that implements the part of the Debug Adapter Protocol that VS Code
+uses, on one thread. A class with the decorator `@wasm_debugger.debuggable`
+can be debugged. The debugger is off unless the environment variable
+`WASM_PY_DEBUG` holds a port number. Alternatively `pdb` works in the
+terminal that runs wasmtime (see `python/text_tools.py`).
+
+**JavaScript.** The JavaScript component is built with script debugging
+enabled. The StarlingMonkey Debugger extension starts wasmtime itself, with
+the command in `.vscode/settings.json`, which goes through `debug-server.sh`
+so that LLDB can attach to the same run.
+
+The details are in the comments of `.vscode/launch.json`,
+`.vscode/tasks.json`, `.vscode/settings.json` and the scripts.
+
+## Limitations
+
+- Stepping needs wasmtime 52 or later. In 50.x and 51.x every breakpoint is
+  lost after the first single-step.
+- *Step Into* on a call from Rust into C++ does not reach the C++ function.
+  Set a breakpoint in it instead.
+- With several debuggers on one program, the other debuggers show the program
+  as running while one has stopped it. Continue in the one that stopped.
+- A JavaScript breakpoint that is added after the JavaScript session has
+  appeared is only applied at the next stop in JavaScript.
+- The choice of the memory for an address (`multi-memory.patch`) is a
+  heuristic. LLDB must not cache memory for it, which the launch
+  configurations set with `target.process.disable-memory-cache`.
+- The Python and JavaScript components are WASI 0.2 components. For Python
+  this is because a debugger blocks while it waits for input, and a WASI 0.3
+  component must not block inside a synchronous export.
+  `PY_TARGET=wasm32-wasip3 ./build-polyglot.sh py` builds an all-0.3 program
+  in which Python cannot be debugged.
+- With `WASM_PY_DEBUG` set, the first call into Python waits up to 30 s for
+  VS Code's Python debugger to connect and continues without it after that.
+- The Rust formatters of LLDB, which show a `String` as its text, are off in
+  the threads and async demos, because they can hang the Variables view on
+  some values there.
+- The launch configurations attach to port 1234. `debug-server.sh` stops a
+  debug server that is already on its port before it starts a new one, so
+  only one program can be debugged at a time.
+
+## Layout
+
+```
+src/main.rs            threads demo (wasi-test)
+src/bin/               async demo and the Rust programs of the polyglot demos
+cpp/                   C++ components
+python/                Python components and wasm_debugger.py
+js/                    JavaScript component
+wit/polyglot.wit       interfaces and worlds of the polyglot demos
+wit/deps/              WASI 0.2.3 definitions for the JavaScript component
+build-polyglot.sh      builds and composes a polyglot demo
+debug-server.sh        runs a program under wasmtime's debug server
+wait-for-port.sh       waits until a debug server listens
+debugger/              patch for wasmtime's debug server, its build script and the built server
+.vscode/               launch configurations, tasks and settings
+.cargo/config.toml     target, linker and runner for wasm32-wasip3
+```

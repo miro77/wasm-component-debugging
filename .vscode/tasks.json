@@ -1,0 +1,252 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "cargo: build",
+      "type": "shell",
+      "command": "cargo build",
+      "group": { "kind": "build", "isDefault": true },
+      // $codelldb-rustc comes with CodeLLDB.
+      "problemMatcher": ["$codelldb-rustc"]
+    },
+    {
+      // Background task: VS Code treats it as ready once wasmtime prints
+      // "Debugger listening on ...", then starts the debugger.
+      "label": "wasmtime: debug server (wasi-test)",
+      "type": "shell",
+      "command": "${workspaceFolder}/debug-server.sh wasi-test",
+      "dependsOn": "cargo: build",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "wasmtime-gdbstub",
+        "pattern": { "regexp": "^__no_problem_lines__$", "file": 1, "message": 2 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^__never__$",
+          "endsPattern": "Debugger listening on"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      "label": "wasmtime: debug server (async-demo)",
+      "type": "shell",
+      "command": "${workspaceFolder}/debug-server.sh async-demo",
+      "dependsOn": "cargo: build",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "wasmtime-gdbstub",
+        "pattern": { "regexp": "^__no_problem_lines__$", "file": 1, "message": 2 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^__never__$",
+          "endsPattern": "Debugger listening on"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      // Rust program + C++ component, composed into target/polyglot/polyglot.wasm.
+      "label": "build: polyglot (Rust + C++)",
+      "type": "shell",
+      "command": "${workspaceFolder}/build-polyglot.sh",
+      "problemMatcher": [
+        "$codelldb-rustc",
+        {
+          // clang++ diagnostics: file:line:col: error: message
+          "owner": "clang",
+          "fileLocation": ["relative", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^(.+?):(\\d+):(\\d+): (?:fatal )?(warning|error): (.*)$",
+            "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+          }
+        }
+      ]
+    },
+    {
+      "label": "wasmtime: debug server (polyglot)",
+      "type": "shell",
+      "command": "${workspaceFolder}/debug-server.sh target/polyglot/polyglot.wasm",
+      "dependsOn": "build: polyglot (Rust + C++)",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "wasmtime-gdbstub",
+        "pattern": { "regexp": "^__no_problem_lines__$", "file": 1, "message": 2 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^__never__$",
+          "endsPattern": "Debugger listening on"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      // Rust program + C++ and Python components, composed into
+      // target/polyglot/polyglot-py.wasm.
+      "label": "build: polyglot-py (Rust + C++ + Python)",
+      "type": "shell",
+      "command": "${workspaceFolder}/build-polyglot.sh py",
+      "problemMatcher": [
+        "$codelldb-rustc",
+        {
+          // clang++ diagnostics: file:line:col: error: message
+          "owner": "clang",
+          "fileLocation": ["relative", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^(.+?):(\\d+):(\\d+): (?:fatal )?(warning|error): (.*)$",
+            "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+          }
+        }
+      ]
+    },
+    {
+      "label": "wasmtime: debug server (polyglot-py)",
+      "type": "shell",
+      "command": "${workspaceFolder}/debug-server.sh target/polyglot/polyglot-py.wasm",
+      // Mounts python/ where the component looks for its sources (/0 is
+      // componentize-py's name for the first source directory), so pdb and
+      // Python tracebacks can show source lines.
+      "options": { "env": { "WASMTIME_OPTS": "--dir python::/0" } },
+      "dependsOn": "build: polyglot-py (Rust + C++ + Python)",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "wasmtime-gdbstub",
+        "pattern": { "regexp": "^__no_problem_lines__$", "file": 1, "message": 2 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^__never__$",
+          "endsPattern": "Debugger listening on"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      // Like the task above, plus the Python debug server: WASM_PY_DEBUG makes
+      // python/wasm_debugger.py listen on that port at the first call into
+      // Python, which needs network access (-S inherit-network).
+      "label": "wasmtime: debug server (polyglot-py + Python debugger)",
+      "type": "shell",
+      "command": "${workspaceFolder}/debug-server.sh target/polyglot/polyglot-py.wasm",
+      "options": {
+        "env": { "WASMTIME_OPTS": "--dir python::/0 -S inherit-network --env WASM_PY_DEBUG=5678" }
+      },
+      "dependsOn": "build: polyglot-py (Rust + C++ + Python)",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "wasmtime-gdbstub",
+        "pattern": { "regexp": "^__no_problem_lines__$", "file": 1, "message": 2 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^__never__$",
+          "endsPattern": "Debugger listening on"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      // The Python debug server only starts listening when the program first
+      // calls into Python; VS Code's Python debugger must not connect earlier.
+      "label": "wait for the Python debug server",
+      "type": "shell",
+      "command": "${workspaceFolder}/wait-for-port.sh 5678",
+      "presentation": { "reveal": "silent", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      // Rust program + C++ and JavaScript components, composed into
+      // target/polyglot/polyglot-js.wasm. JS_SOURCE_ROOT: the JavaScript
+      // debugger finds a script by its path relative to the workspace folder,
+      // and that path is fixed when the JavaScript component is built.
+      "label": "build: polyglot-js (Rust + C++ + JavaScript)",
+      "type": "shell",
+      "command": "${workspaceFolder}/build-polyglot.sh js",
+      "options": { "env": { "JS_SOURCE_ROOT": "${workspaceFolder}" } },
+      "problemMatcher": [
+        "$codelldb-rustc",
+        {
+          // clang++ diagnostics: file:line:col: error: message
+          "owner": "clang",
+          "fileLocation": ["relative", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^(.+?):(\\d+):(\\d+): (?:fatal )?(warning|error): (.*)$",
+            "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+          }
+        }
+      ]
+    },
+    {
+      "label": "wasmtime: debug server (polyglot-js)",
+      "type": "shell",
+      "command": "${workspaceFolder}/debug-server.sh target/polyglot/polyglot-js.wasm",
+      "dependsOn": "build: polyglot-js (Rust + C++ + JavaScript)",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "wasmtime-gdbstub",
+        "pattern": { "regexp": "^__no_problem_lines__$", "file": 1, "message": 2 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^__never__$",
+          "endsPattern": "Debugger listening on"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      // For the compound with the JavaScript debugger. There the StarlingMonkey
+      // extension starts wasmtime itself (see settings.json), so LLDB waits
+      // until the gdbstub listens instead of starting a server.
+      "label": "wait for the debug server",
+      "type": "shell",
+      "command": "${workspaceFolder}/wait-for-port.sh 1234",
+      "presentation": { "reveal": "silent", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      // Rust program + C++, Python and JavaScript components, each calling
+      // the next one, composed into target/polyglot/polyglot-chain.wasm.
+      // JS_SOURCE_ROOT: see the polyglot-js build task.
+      "label": "build: polyglot-chain (Rust -> C++ -> Python -> JavaScript)",
+      "type": "shell",
+      "command": "${workspaceFolder}/build-polyglot.sh chain",
+      "options": { "env": { "JS_SOURCE_ROOT": "${workspaceFolder}" } },
+      "problemMatcher": [
+        "$codelldb-rustc",
+        {
+          // clang++ diagnostics: file:line:col: error: message
+          "owner": "clang",
+          "fileLocation": ["relative", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^(.+?):(\\d+):(\\d+): (?:fatal )?(warning|error): (.*)$",
+            "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+          }
+        }
+      ]
+    },
+    {
+      "label": "wasmtime: debug server (polyglot-chain)",
+      "type": "shell",
+      "command": "${workspaceFolder}/debug-server.sh target/polyglot/polyglot-chain.wasm",
+      // python/ is mounted for Python tracebacks, as in the polyglot-py task.
+      "options": { "env": { "WASMTIME_OPTS": "--dir python::/0" } },
+      "dependsOn": "build: polyglot-chain (Rust -> C++ -> Python -> JavaScript)",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "wasmtime-gdbstub",
+        "pattern": { "regexp": "^__no_problem_lines__$", "file": 1, "message": 2 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^__never__$",
+          "endsPattern": "Debugger listening on"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      "label": "wasmtime: stop debug server",
+      "type": "shell",
+      "command": "${workspaceFolder}/debug-server.sh stop",
+      "presentation": { "reveal": "never" },
+      "problemMatcher": []
+    }
+  ]
+}

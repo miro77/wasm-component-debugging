@@ -1,0 +1,248 @@
+{
+  // Needs the CodeLLDB extension (vadimcn.vscode-lldb) 1.12 or later; its
+  // bundled LLDB already has the Wasm plugin.
+  //
+  // Each configuration builds, starts wasmtime's gdbstub (debug-server.sh) and
+  // attaches. postRunCommands resumes past the gdbstub's initial stop at
+  // address 0, so the session runs straight to your first breakpoint.
+  //
+  // initCommands: LLDB has no Rust expression evaluator and falls back to
+  // Objective-C++, which LLVM cannot generate for Wasm; hovering a function
+  // name then aborts the whole debug adapter. Forcing C++ avoids that.
+  //
+  // "sourceLanguages": ["rust"] loads rustc's LLDB formatters, which show a
+  // String or Vec as its content instead of its fields. They can hang the
+  // Variables view on some values (seen with wit-bindgen's JoinHandle from
+  // spawn_local), so the threads and async demos leave them off. The polyglot
+  // demos have no such values and turn them on.
+  //
+  // Polyglot demos (several components in one program): breakpoints,
+  // stepping, the call stack and variables work in Rust and in C++. Each
+  // component has its own linear memory, and LLDB does not say which one an
+  // address belongs to. wasmtime's own debug server reads all of them from
+  // the first component's memory, so debug-server.sh starts the corrected one
+  // in debugger/ (see build.sh there), which reads from the memory of the
+  // component whose frame LLDB is looking at. LLDB must not cache memory by
+  // address for that to work, hence disable-memory-cache. Step Into does not
+  // reach the C++ function; set a breakpoint in it instead.
+  //
+  // Python (polyglot-py): LLDB cannot stop in Python code. The compound
+  // "... with Python debugger" therefore runs two sessions on one program:
+  // CodeLLDB for Rust and C++, and VS Code's Python debugger (extension
+  // ms-python.debugpy) for .py files. The Python session talks to
+  // python/wasm_debugger.py inside the component, not to debugpy, and it
+  // attaches when the program first calls into Python.
+  //
+  // JavaScript (polyglot-js): LLDB cannot stop in JavaScript code either. The
+  // compound "... with JavaScript debugger" runs CodeLLDB next to the
+  // StarlingMonkey Debugger (extension bytecodealliance.starlingmonkey-debugger).
+  // That extension starts wasmtime itself, in a terminal, with the command in
+  // settings.json; LLDB then attaches to the same run. The JavaScript session
+  // appears when the program first calls into JavaScript. A .js breakpoint
+  // added after that is only applied at the next stop in JavaScript.
+  //
+  // Chain (polyglot-chain): Rust calls C++, C++ calls Python, Python calls
+  // JavaScript. The compound "... with all debuggers" runs three sessions on
+  // one program: the StarlingMonkey Debugger starts wasmtime (settings.json),
+  // CodeLLDB attaches for Rust and C++, and the Python debugger attaches
+  // when C++ first calls into Python. While one debugger has stopped the
+  // program, the other two show it as running: continue in the one that
+  // stopped.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug threads demo (wasi-test)",
+      "type": "lldb",
+      "request": "attach",
+      "preLaunchTask": "wasmtime: debug server (wasi-test)",
+      "postDebugTask": "wasmtime: stop debug server",
+      "initCommands": ["settings set target.language c++"],
+      "targetCreateCommands": [],
+      "processCreateCommands": ["process connect --plugin wasm connect://127.0.0.1:1234"],
+      "postRunCommands": ["process continue"]
+    },
+    {
+      "name": "Debug async demo (async-demo)",
+      "type": "lldb",
+      "request": "attach",
+      "preLaunchTask": "wasmtime: debug server (async-demo)",
+      "postDebugTask": "wasmtime: stop debug server",
+      "initCommands": ["settings set target.language c++"],
+      "targetCreateCommands": [],
+      "processCreateCommands": ["process connect --plugin wasm connect://127.0.0.1:1234"],
+      "postRunCommands": ["process continue"]
+    },
+    {
+      "name": "Debug Rust + C++ demo (polyglot)",
+      "type": "lldb",
+      "request": "attach",
+      "preLaunchTask": "wasmtime: debug server (polyglot)",
+      "postDebugTask": "wasmtime: stop debug server",
+      "initCommands": [
+        "settings set target.language c++",
+        "settings set target.process.disable-memory-cache true"
+      ],
+      "sourceLanguages": ["rust"],
+      "targetCreateCommands": [],
+      "processCreateCommands": ["process connect --plugin wasm connect://127.0.0.1:1234"],
+      "postRunCommands": ["process continue"]
+    },
+    {
+      "name": "Debug Rust + C++ + Python demo (polyglot-py)",
+      "type": "lldb",
+      "request": "attach",
+      "preLaunchTask": "wasmtime: debug server (polyglot-py)",
+      "postDebugTask": "wasmtime: stop debug server",
+      "initCommands": [
+        "settings set target.language c++",
+        "settings set target.process.disable-memory-cache true"
+      ],
+      "sourceLanguages": ["rust"],
+      "targetCreateCommands": [],
+      "processCreateCommands": ["process connect --plugin wasm connect://127.0.0.1:1234"],
+      "postRunCommands": ["process continue"]
+    },
+    {
+      "name": "Debug Rust + C++ + JavaScript demo (polyglot-js)",
+      "type": "lldb",
+      "request": "attach",
+      "preLaunchTask": "wasmtime: debug server (polyglot-js)",
+      "postDebugTask": "wasmtime: stop debug server",
+      "initCommands": [
+        "settings set target.language c++",
+        "settings set target.process.disable-memory-cache true"
+      ],
+      "sourceLanguages": ["rust"],
+      "targetCreateCommands": [],
+      "processCreateCommands": ["process connect --plugin wasm connect://127.0.0.1:1234"],
+      "postRunCommands": ["process continue"]
+    },
+    {
+      "name": "Debug Rust -> C++ -> Python -> JavaScript demo (polyglot-chain)",
+      "type": "lldb",
+      "request": "attach",
+      "preLaunchTask": "wasmtime: debug server (polyglot-chain)",
+      "postDebugTask": "wasmtime: stop debug server",
+      "initCommands": [
+        "settings set target.language c++",
+        "settings set target.process.disable-memory-cache true"
+      ],
+      "sourceLanguages": ["rust"],
+      "targetCreateCommands": [],
+      "processCreateCommands": ["process connect --plugin wasm connect://127.0.0.1:1234"],
+      "postRunCommands": ["process continue"]
+    },
+    {
+      // The two halves of the Python compound at the end of this file.
+      "name": "polyglot-py: Rust + C++ (LLDB)",
+      "type": "lldb",
+      "request": "attach",
+      "preLaunchTask": "wasmtime: debug server (polyglot-py + Python debugger)",
+      "postDebugTask": "wasmtime: stop debug server",
+      "initCommands": [
+        "settings set target.language c++",
+        "settings set target.process.disable-memory-cache true"
+      ],
+      "sourceLanguages": ["rust"],
+      "targetCreateCommands": [],
+      "processCreateCommands": ["process connect --plugin wasm connect://127.0.0.1:1234"],
+      "postRunCommands": ["process continue"],
+      "presentation": { "hidden": true }
+    },
+    {
+      "name": "polyglot-py: Python",
+      "type": "debugpy",
+      "request": "attach",
+      "preLaunchTask": "wait for the Python debug server",
+      "connect": { "host": "127.0.0.1", "port": 5678 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/python", "remoteRoot": "/0" }],
+      "presentation": { "hidden": true }
+    },
+    {
+      // The two halves of the JavaScript compound at the end of this file.
+      // This one builds the program and starts wasmtime (see settings.json).
+      "name": "polyglot-js: JavaScript",
+      "type": "starlingmonkey",
+      "request": "launch",
+      "preLaunchTask": "build: polyglot-js (Rust + C++ + JavaScript)",
+      "component": "${workspaceFolder}/target/polyglot/polyglot-js.wasm",
+      "program": "${workspaceFolder}/js/text_format.js",
+      "stopOnEntry": false,
+      "presentation": { "hidden": true }
+    },
+    {
+      "name": "polyglot-js: Rust + C++ (LLDB)",
+      "type": "lldb",
+      "request": "attach",
+      "preLaunchTask": "wait for the debug server",
+      "postDebugTask": "wasmtime: stop debug server",
+      "initCommands": [
+        "settings set target.language c++",
+        "settings set target.process.disable-memory-cache true"
+      ],
+      "sourceLanguages": ["rust"],
+      "targetCreateCommands": [],
+      "processCreateCommands": ["process connect --plugin wasm connect://127.0.0.1:1234"],
+      "postRunCommands": ["process continue"],
+      "presentation": { "hidden": true }
+    },
+    {
+      // The three parts of the chain compound at the end of this file.
+      // This one builds the program and starts wasmtime (see settings.json).
+      "name": "polyglot-chain: JavaScript",
+      "type": "starlingmonkey",
+      "request": "launch",
+      "preLaunchTask": "build: polyglot-chain (Rust -> C++ -> Python -> JavaScript)",
+      "component": "${workspaceFolder}/target/polyglot/polyglot-chain.wasm",
+      "program": "${workspaceFolder}/js/text_format.js",
+      "stopOnEntry": false,
+      "presentation": { "hidden": true }
+    },
+    {
+      "name": "polyglot-chain: Rust + C++ (LLDB)",
+      "type": "lldb",
+      "request": "attach",
+      "preLaunchTask": "wait for the debug server",
+      "postDebugTask": "wasmtime: stop debug server",
+      "initCommands": [
+        "settings set target.language c++",
+        "settings set target.process.disable-memory-cache true"
+      ],
+      "sourceLanguages": ["rust"],
+      "targetCreateCommands": [],
+      "processCreateCommands": ["process connect --plugin wasm connect://127.0.0.1:1234"],
+      "postRunCommands": ["process continue"],
+      "presentation": { "hidden": true }
+    },
+    {
+      "name": "polyglot-chain: Python",
+      "type": "debugpy",
+      "request": "attach",
+      "preLaunchTask": "wait for the Python debug server",
+      "connect": { "host": "127.0.0.1", "port": 5678 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/python", "remoteRoot": "/0" }],
+      "presentation": { "hidden": true }
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Debug Rust + C++ + Python with Python debugger (polyglot-py)",
+      "configurations": ["polyglot-py: Rust + C++ (LLDB)", "polyglot-py: Python"],
+      "stopAll": true
+    },
+    {
+      "name": "Debug Rust + C++ + JavaScript with JavaScript debugger (polyglot-js)",
+      "configurations": ["polyglot-js: JavaScript", "polyglot-js: Rust + C++ (LLDB)"],
+      "stopAll": true
+    },
+    {
+      "name": "Debug Rust -> C++ -> Python -> JavaScript with all debuggers (polyglot-chain)",
+      "configurations": [
+        "polyglot-chain: JavaScript",
+        "polyglot-chain: Rust + C++ (LLDB)",
+        "polyglot-chain: Python"
+      ],
+      "stopAll": true
+    }
+  ]
+}

@@ -1,0 +1,349 @@
+diff --git a/crates/gdbstub-component/src/addr.rs b/crates/gdbstub-component/src/addr.rs
+index 0b05ef5..8f79cc8 100644
+--- a/crates/gdbstub-component/src/addr.rs
++++ b/crates/gdbstub-component/src/addr.rs
+@@ -91,6 +91,17 @@ impl AddrSpace {
+         WasmAddr::new(WasmAddrType::Memory, id, offset).unwrap()
+     }
+ 
++    /// The address-space index of memory `m`, if it is registered.
++    pub fn memory_index(&self, m: &Memory) -> Option<u32> {
++        self.memory_ids.get(&m.unique_id()).copied()
++    }
++
++    /// The current size in bytes of every registered memory, by
++    /// address-space index.
++    pub fn memory_sizes(&self, d: &Debuggee) -> Vec<u64> {
++        self.memories.iter().map(|m| m.size_bytes(d)).collect()
++    }
++
+     /// Iterate over the base `WasmAddr` of every registered module.
+     pub fn module_base_addrs(&self) -> impl Iterator<Item = WasmAddr> + '_ {
+         (0..self.modules.len())
+diff --git a/crates/gdbstub-component/src/lib.rs b/crates/gdbstub-component/src/lib.rs
+index 64dc7e2..f33b8c7 100644
+--- a/crates/gdbstub-component/src/lib.rs
++++ b/crates/gdbstub-component/src/lib.rs
+@@ -2,11 +2,13 @@
+ 
+ mod addr;
+ mod api;
++mod route;
+ mod target;
+ 
+ use crate::{
+     addr::AddrSpace,
+     api::{WasmType, WasmValue},
++    route::MemoryRouter,
+ };
+ use anyhow::Result;
+ use clap::Parser;
+@@ -22,6 +24,7 @@ use gdbstub::{
+ };
+ use gdbstub_arch::wasm::addr::WasmAddr;
+ use log::trace;
++use std::cell::RefCell;
+ use wstd::{
+     io::{AsyncRead, AsyncWrite},
+     iter::AsyncIterator,
+@@ -62,6 +65,7 @@ impl api::exports::bytecodealliance::wasmtime::debugger::Guest for Component {
+             single_stepping: false,
+             frame_cache: vec![],
+             addr_space: AddrSpace::new(),
++            router: RefCell::new(MemoryRouter::default()),
+             watchpoints: vec![],
+             pending_watch: None,
+         };
+@@ -83,6 +87,10 @@ struct Debugger<'a> {
+     single_stepping: bool,
+     current_pc: WasmAddr,
+     frame_cache: Vec<api::Frame>,
++    /// Chooses the linear memory for a read at an address that does
++    /// not name one; see `route.rs`. In a `RefCell` because the
++    /// `Wasm` trait methods, which feed it, take `&self`.
++    router: RefCell<MemoryRouter>,
+     /// Active write watchpoints, as requested by the client, without
+     /// duplicates. They may overlap; see `target.rs` for how these are
+     /// kept in sync with the debuggee's per-byte watches.
+@@ -250,6 +258,56 @@ impl<'a> Debugger<'a> {
+         } else {
+             self.current_pc = WasmAddr::from_raw(0).unwrap();
+         }
++
++        // Until the client asks about another frame, plain addresses
++        // refer to the memory of the innermost one.
++        let focus = self.frame_memory(0);
++        self.router.borrow_mut().reset(focus);
++    }
++
++    /// The address-space index of the linear memory that the code of
++    /// the frame at `depth` uses: the first memory of its instance.
++    fn frame_memory(&self, depth: usize) -> Option<u32> {
++        let instance = self.frame_cache.get(depth)?.get_instance(self.debuggee).ok()?;
++        let memory = instance.get_memory(self.debuggee, 0).ok()?;
++        self.addr_space.memory_index(&memory)
++    }
++
++    /// The client asked for a Wasm local, global or operand-stack
++    /// value of the frame at `depth` and gets `bytes`. Plain addresses
++    /// in the following reads most likely refer to the memory of that
++    /// frame, and `bytes` may be a pointer into it.
++    fn note_frame_value(&self, depth: usize, bytes: &[u8]) {
++        let Some(memory) = self.frame_memory(depth) else {
++            return;
++        };
++        let mut router = self.router.borrow_mut();
++        router.focus_on(memory);
++        if let Ok(bytes) = <[u8; 4]>::try_from(bytes) {
++            let size = self
++                .addr_space
++                .memory_sizes(self.debuggee)
++                .get(usize::try_from(memory).unwrap())
++                .copied()
++                .unwrap_or(0);
++            router.note_value(memory, u32::from_le_bytes(bytes), size);
++        }
++    }
++
++    /// Replace a memory address that does not name a memory (it
++    /// decodes as memory 0) by the same offset in the memory that the
++    /// client most likely means. Other addresses are returned as is.
++    fn route_plain_addr(&self, addr: WasmAddr) -> WasmAddr {
++        use gdbstub_arch::wasm::addr::WasmAddrType;
++        if addr.addr_type() != WasmAddrType::Memory || addr.module_index() != 0 {
++            return addr;
++        }
++        let sizes = self.addr_space.memory_sizes(self.debuggee);
++        if sizes.len() < 2 {
++            return addr;
++        }
++        let memory = self.router.borrow_mut().route(addr.offset(), &sizes);
++        WasmAddr::new(WasmAddrType::Memory, memory, addr.offset()).unwrap_or(addr)
+     }
+ 
+     /// The address to report to the client for a watchpoint hit: the
+diff --git a/crates/gdbstub-component/src/route.rs b/crates/gdbstub-component/src/route.rs
+new file mode 100644
+index 0000000..e14c1d0
+--- /dev/null
++++ b/crates/gdbstub-component/src/route.rs
+@@ -0,0 +1,169 @@
++//! Choice of a linear memory for an address that does not name one.
++//!
++//! The synthetic address space gives every linear memory its own
++//! index (see `addr.rs`). LLDB does not use that index for data. It
++//! computes the address of a variable from DWARF and from the Wasm
++//! locals and globals of a frame, and it follows pointers that it
++//! reads from memory. All of these are plain 32-bit offsets, so they
++//! decode as offsets into memory 0. That is right for a program that
++//! is a single core module. It is wrong for a component built from
++//! several modules, each with its own memory: a variable of any
++//! module but the first is then read from the wrong memory.
++//!
++//! The protocol does not say for which frame a memory read is made,
++//! so the memory is chosen from what the client did before the read:
++//!
++//! - A request for a Wasm local, global or operand-stack value names
++//!   a frame. The memory of that frame becomes the "focus". LLDB
++//!   sends such a request when it first needs the frame base of a
++//!   frame, which is before it reads any variable of that frame.
++//! - Every value that is sent to the client and that could be a
++//!   pointer is remembered with the memory it came from. A read at
++//!   exactly such a value goes to that memory. This covers the case
++//!   that LLDB does not announce: the user returns to a frame whose
++//!   frame base LLDB already has, and expands a pointer there.
++//!
++//! This is a heuristic. An address that is neither a remembered
++//! pointer nor close to one is read from the focus.
++//!
++//! The client must not cache memory by address across these reads:
++//! in LLDB, `settings set target.process.disable-memory-cache true`.
++
++use std::collections::BTreeMap;
++
++/// Smaller values are taken for plain numbers, not for pointers.
++const MIN_POINTER: u32 = 0x400;
++
++/// An address this far or less above a pointer that came from the
++/// focus is taken as derived from that pointer (a field, an element).
++const FOCUS_WINDOW: u32 = 0x1_0000;
++
++/// The same for a pointer that came from another memory. This is the
++/// weaker evidence, so the window is smaller.
++const OTHER_WINDOW: u32 = 0x400;
++
++/// Limit on the number of remembered pointers per stop.
++const MAX_SEEN: usize = 1 << 16;
++
++/// Limit on the number of bytes of one read that are scanned for
++/// pointers.
++const MAX_SCAN: usize = 1 << 16;
++
++/// State for routing plain addresses; valid for one stop.
++#[derive(Default)]
++pub struct MemoryRouter {
++    /// Memory of the frame that the client asked about most recently.
++    focus: Option<u32>,
++    /// Possible pointers sent to the client, each with the memories
++    /// it came from, most recent last.
++    seen: BTreeMap<u32, Vec<u32>>,
++    /// End offset and memory of the most recent read.
++    last_read: Option<(u64, u32)>,
++}
++
++impl MemoryRouter {
++    /// Forget everything; the debuggee has run since the last read.
++    pub fn reset(&mut self, focus: Option<u32>) {
++        *self = MemoryRouter {
++            focus,
++            ..MemoryRouter::default()
++        };
++    }
++
++    /// The client asked for a value of a frame that uses `memory`.
++    pub fn focus_on(&mut self, memory: u32) {
++        self.focus = Some(memory);
++    }
++
++    /// Remember `value`, which was sent to the client and belongs to
++    /// code or data of `memory`, if it could be a pointer into it.
++    pub fn note_value(&mut self, memory: u32, value: u32, memory_size: u64) {
++        if value < MIN_POINTER || u64::from(value) >= memory_size {
++            return;
++        }
++        if self.seen.len() >= MAX_SEEN && !self.seen.contains_key(&value) {
++            return;
++        }
++        let from = self.seen.entry(value).or_default();
++        if from.last() != Some(&memory) {
++            from.retain(|&m| m != memory);
++            from.push(memory);
++        }
++    }
++
++    /// Remember the pointers in `data`, which was read from `memory`
++    /// at `offset` and sent to the client.
++    pub fn note_data(&mut self, memory: u32, offset: u64, data: &[u8], memory_size: u64) {
++        self.last_read = Some((offset + data.len() as u64, memory));
++        // Pointers are stored aligned.
++        let skip = usize::try_from((4 - offset % 4) % 4).unwrap();
++        let aligned = data.get(skip..).unwrap_or(&[]);
++        for word in aligned.chunks_exact(4).take(MAX_SCAN / 4) {
++            let value = u32::from_le_bytes(word.try_into().unwrap());
++            self.note_value(memory, value, memory_size);
++        }
++    }
++
++    /// The memory to read the plain address `offset` from.
++    ///
++    /// `sizes[i]` is the current size in bytes of memory `i`.
++    pub fn route(&mut self, offset: u32, sizes: &[u64]) -> u32 {
++        let valid = |memory: u32| {
++            usize::try_from(memory)
++                .ok()
++                .and_then(|i| sizes.get(i))
++                .is_some_and(|&size| u64::from(offset) < size)
++        };
++
++        // A read that continues the previous one.
++        if let Some((end, memory)) = self.last_read {
++            if end == u64::from(offset) && valid(memory) {
++                return memory;
++            }
++        }
++
++        // A read at a pointer that the client has received.
++        if let Some(from) = self.seen.get(&offset) {
++            let from: Vec<u32> = from.iter().copied().filter(|&m| valid(m)).collect();
++            match (from.as_slice(), self.focus) {
++                ([only], _) => {
++                    // The client is looking at data of this memory,
++                    // whatever frame it asked about last.
++                    self.focus = Some(*only);
++                    return *only;
++                }
++                (_, Some(focus)) if from.contains(&focus) => return focus,
++                ([.., latest], _) => return *latest,
++                ([], _) => {}
++            }
++        }
++
++        // A read a little above such a pointer.
++        let low = offset.saturating_sub(FOCUS_WINDOW);
++        let mut other = None;
++        for (&pointer, from) in self.seen.range(low..offset).rev() {
++            for &memory in from.iter().rev() {
++                if !valid(memory) {
++                    continue;
++                }
++                if Some(memory) == self.focus {
++                    return memory;
++                }
++                if other.is_none() && offset - pointer <= OTHER_WINDOW {
++                    other = Some(memory);
++                }
++            }
++        }
++        if let Some(memory) = other {
++            return memory;
++        }
++
++        // No evidence: the frame that the client asked about last.
++        match self.focus {
++            Some(focus) if valid(focus) => focus,
++            _ => (0..u32::try_from(sizes.len()).unwrap())
++                .find(|&m| valid(m))
++                .unwrap_or(0),
++        }
++    }
++}
+diff --git a/crates/gdbstub-component/src/target.rs b/crates/gdbstub-component/src/target.rs
+index c642cce..a405673 100644
+--- a/crates/gdbstub-component/src/target.rs
++++ b/crates/gdbstub-component/src/target.rs
+@@ -94,6 +94,8 @@ impl<'a> MultiThreadBase for Debugger<'a> {
+         _tid: Tid,
+     ) -> TargetResult<usize, Self> {
+         let addr = WasmAddr::from_raw(start_addr).ok_or(TargetError::NonFatal)?;
++        // LLDB does not say which linear memory it means.
++        let addr = self.route_plain_addr(addr);
+         let debuggee = self.debuggee;
+         match self.addr_space.lookup(addr, debuggee) {
+             AddrSpaceLookup::Module {
+@@ -111,6 +113,12 @@ impl<'a> MultiThreadBase for Debugger<'a> {
+                     Ok(bytes) => {
+                         assert_eq!(bytes.len(), data.len());
+                         data.copy_from_slice(&bytes);
++                        self.router.borrow_mut().note_data(
++                            addr.module_index(),
++                            offset.into(),
++                            &bytes,
++                            memory.size_bytes(debuggee),
++                        );
+                         Ok(data.len())
+                     }
+                     Err(_) => Err(TargetError::NonFatal),
+@@ -501,6 +509,7 @@ impl<'a> Wasm for Debugger<'a> {
+             return Ok(0);
+         };
+         let bytes = self.value_to_bytes(val.clone());
++        self.note_frame_value(frame_depth, &bytes);
+         buf[..bytes.len()].copy_from_slice(&bytes);
+         Ok(bytes.len())
+     }
+@@ -526,6 +535,7 @@ impl<'a> Wasm for Debugger<'a> {
+             return Ok(0);
+         };
+         let bytes = self.value_to_bytes(val);
++        self.note_frame_value(frame_depth, &bytes);
+         buf[..bytes.len()].copy_from_slice(&bytes);
+         Ok(bytes.len())
+     }
+@@ -547,6 +557,7 @@ impl<'a> Wasm for Debugger<'a> {
+             return Ok(0);
+         };
+         let bytes = self.value_to_bytes(val.clone());
++        self.note_frame_value(frame_depth, &bytes);
+         buf[..bytes.len()].copy_from_slice(&bytes);
+         Ok(bytes.len())
+     }

@@ -1,0 +1,116 @@
+package demo:polyglot;
+
+/// Text analysis implemented in C++ and called from Rust.
+interface text-stats {
+    record stats {
+        words: u32,
+        longest: string,
+    }
+
+    /// Count the words in `text` and find the longest one.
+    analyze: func(text: string) -> stats;
+
+    /// The n-th Fibonacci number, computed iteratively.
+    fib: func(n: u32) -> u64;
+}
+
+/// Implemented by the C++ component.
+world text-stats-lib {
+    export text-stats;
+}
+
+/// What the Rust program needs on top of its WASI imports.
+world app {
+    import text-stats;
+}
+
+/// Text helpers implemented in Python and called from Rust.
+interface text-tools {
+    /// The words of `text` in reverse order.
+    reverse-words: func(text: string) -> string;
+    /// How many vowels `text` contains.
+    count-vowels: func(text: string) -> u32;
+}
+
+/// Implemented by the Python component.
+world text-tools-lib {
+    export text-tools;
+}
+
+/// The Rust program that uses both the C++ and the Python component.
+world app-py {
+    import text-stats;
+    import text-tools;
+}
+
+/// Text formatting implemented in JavaScript and called from Rust.
+interface text-format {
+    /// `text` with the first letter of every word in upper case.
+    title-case: func(text: string) -> string;
+    /// The first letters of the words in `text`, in upper case.
+    acronym: func(text: string) -> string;
+}
+
+/// Implemented by the JavaScript component.
+///
+/// The WASI imports are for the engine's script debugger, which reads an
+/// environment variable and connects to VS Code over TCP. componentize-js
+/// removes environment and socket access from a component whose world does
+/// not import them. Their definitions are in wit/deps, copied from the
+/// StarlingMonkey repository (host-apis/wasi-0.2.3/wit/deps).
+///
+/// Keep them at WASI 0.2.3. The engine itself is built against 0.2.10, and
+/// with the same version here its copy of wasi:sockets/network is used,
+/// which declares the unstable function network-error-code. The component
+/// would then import it and wasmtime would refuse to start the program
+/// without `-S network-error-code`.
+world text-format-lib {
+    import wasi:cli/environment@0.2.3;
+    import wasi:sockets/network@0.2.3;
+    import wasi:sockets/instance-network@0.2.3;
+    import wasi:sockets/tcp@0.2.3;
+    import wasi:sockets/tcp-create-socket@0.2.3;
+
+    export text-format;
+}
+
+/// The Rust program that uses both the C++ and the JavaScript component.
+world app-js {
+    import text-stats;
+    import text-format;
+}
+
+// Chain demo: Rust -> C++ -> Python -> JavaScript. Every stage does a little
+// work of its own and calls the next one, so one call from Rust passes
+// through all four languages and back. The last stage is the JavaScript
+// text-format above.
+
+/// Implemented in Python (python/text_headline.py), which calls JavaScript.
+interface text-headline {
+    /// The words of `text` in reverse order and in title case, followed by
+    /// the acronym of `text` in parentheses.
+    headline: func(text: string) -> string;
+}
+
+/// The Python component of the chain.
+world text-headline-lib {
+    import text-format;
+    export text-headline;
+}
+
+/// Implemented in C++ (cpp/text_report.cpp), which calls Python.
+interface text-report {
+    /// The number of words in `text`, followed by its headline.
+    report: func(text: string) -> string;
+}
+
+/// The C++ component of the chain.
+world text-report-lib {
+    import text-headline;
+    export text-report;
+}
+
+/// The Rust program at the start of the chain.
+world app-chain {
+    import text-report;
+}
