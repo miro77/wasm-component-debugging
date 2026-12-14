@@ -17,6 +17,25 @@ spec:
       image: docker.io/library/threads-demo-wasm-debug:latest
       imagePullPolicy: Never # imported into k3s's containerd, not in a registry
       args: ["a", "b"]
+      # More memory than k8s/threads-demo.yaml: the shim compiles the debug
+      # build with debug instrumentation, and runs the gdbstub next to it.
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: "1"
+          memory: 256Mi
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534 # nobody: the image has no user of its own
+        runAsGroup: 65534
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
       env:
         # The gdbstub listens on the pod's 127.0.0.1:1234, which
         # kubectl port-forward reaches.

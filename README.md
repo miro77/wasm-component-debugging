@@ -178,6 +178,12 @@ kubectl delete -f k8s/threads-demo.yaml
 `./k8s/run.sh` does the image build, the import and the pod run in one go
 and prints the log and the exit code.
 
+The manifests limit CPU and memory and run the program as user `nobody`
+with a read-only root filesystem, no capabilities and the runtime's default
+seccomp profile. The shim gives a program the container's whole filesystem
+and network (as upstream runwasi does), so these container settings are
+what limits it, together with the Wasm sandbox.
+
 ### Debug in k3s
 
 When the container's environment has `WASMTIME_DEBUG_PORT`, the patched

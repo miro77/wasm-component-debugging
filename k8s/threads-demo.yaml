@@ -17,3 +17,20 @@ spec:
       image: docker.io/library/threads-demo-wasm:latest
       imagePullPolicy: Never # imported into k3s's containerd, not in a registry
       args: ["a", "b"]
+      resources:
+        requests:
+          cpu: 100m
+          memory: 64Mi
+        limits:
+          cpu: "500m"
+          memory: 64Mi
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534 # nobody: the image has no user of its own
+        runAsGroup: 65534
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
