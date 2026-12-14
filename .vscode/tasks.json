@@ -247,6 +247,32 @@
       "command": "${workspaceFolder}/debug-server.sh stop",
       "presentation": { "reveal": "never" },
       "problemMatcher": []
+    },
+    {
+      // Background task: builds and imports the image (sudo may ask for a
+      // password in the terminal), starts the debug pod in k3s and forwards
+      // its port. Ready once kubectl prints "Forwarding from ...".
+      "label": "k3s: debug pod (threads-demo)",
+      "type": "shell",
+      "command": "${workspaceFolder}/k8s/debug.sh",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "k3s-debug-pod",
+        "pattern": { "regexp": "^__no_problem_lines__$", "file": 1, "message": 2 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^__never__$",
+          "endsPattern": "Forwarding from 127\\.0\\.0\\.1"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      "label": "k3s: stop debug pod",
+      "type": "shell",
+      "command": "${workspaceFolder}/k8s/debug.sh stop",
+      "presentation": { "reveal": "never" },
+      "problemMatcher": []
     }
   ]
 }

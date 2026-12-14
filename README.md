@@ -113,13 +113,14 @@ comes from the node: containerd runs the image with a shim from
 [runwasi](https://github.com/containerd/runwasi), in Kubernetes selected
 with a `RuntimeClass`. The released wasmtime shim (v0.6.1) cannot run the
 demo: it embeds wasmtime 36 and runs WASI 0.2 components only.
-`shim/wasip3-threading.patch` moves it to wasmtime 50, enables WASI 0.3 and
+`shim/wasip3-threading.patch` moves it to wasmtime 52, enables WASI 0.3 and
 component-model threading, and runs a component's `wasi:cli/run@0.3`
 export, with WASI 0.2 as the fallback. When a program traps or panics, the
 shim writes the error and the wasm backtrace to the container's stderr, so
 `kubectl logs` shows them; with DWARF debug info in the `.wasm` (a debug
 build, or `debug = true` in the release profile) the backtrace has source
-files and lines.
+files and lines. The patch also adds a debug server, see
+[Debug in k3s](#debug-in-k3s).
 
 ```sh
 ./shim/build.sh      # -> target/shim/containerd-shim-wasmtime-v1
@@ -166,6 +167,33 @@ kubectl delete -f k8s/threads-demo.yaml
 `./k8s/run.sh` does the image build, the import and the pod run in one go
 and prints the log and the exit code.
 
+### Debug in k3s
+
+When the container's environment has `WASMTIME_DEBUG_PORT`, the patched
+shim runs the component under wasmtime's debug server, as
+`./debug-server.sh` does locally: the gdbstub from `debugger/`, which
+`shim/build.sh` builds into the shim. The program waits for LLDB before it
+runs any code. The debug server listens on the pod's `127.0.0.1`, and
+`kubectl port-forward` brings that port to this machine. Without the
+variable the shim runs programs as before.
+
+```sh
+./k8s/debug.sh       # debug build, image, import, pod, port-forward to 127.0.0.1:1234
+lldb -o 'process connect --plugin wasm connect://127.0.0.1:1234'
+./k8s/debug.sh stop  # delete the pod
+```
+
+In VS Code the configuration *Debug threads demo in k3s* does all of that
+(F5); sudo may ask for a password in its terminal when the image has
+changed. The pod runs a debug build of the `.wasm`, whose debug info names
+the source files on this machine, so breakpoints in them work.
+
+Limits: only a WASI command component, not a precompiled one or a core
+module. While the program waits for the debugger the pod does nothing, so
+liveness probes would fail; this is for debugging, not for deployments. The
+gdbstub must be built for the wasmtime version of the shim
+(`SHIM_WASMTIME` in `shim/build.sh`).
+
 ## Debug in VS Code
 
 Open the folder, choose a configuration in *Run and Debug* and press F5. Each
@@ -175,6 +203,7 @@ attaches. The program runs to your first breakpoint.
 | Configuration | Breakpoints work in |
 | --- | --- |
 | Debug threads demo (threads-demo) | Rust |
+| Debug threads demo in k3s (threads-demo) | Rust, in a pod (see [Debug in k3s](#debug-in-k3s)) |
 | Debug async demo (async-demo) | Rust |
 | Debug Rust + C++ demo (polyglot) | Rust, C++ |
 | Debug Rust + C++ + Python demo (polyglot-py) | Rust, C++ |

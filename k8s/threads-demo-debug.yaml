@@ -1,0 +1,24 @@
+# The threads demo under the debug server of the patched runwasi shim
+# (WASMTIME_DEBUG_PORT, see shim/build.sh). The program waits for LLDB
+# before it runs. k8s/debug.sh builds the image and starts this pod.
+#
+#   kubectl port-forward pod/threads-demo-wasm-debug 1234
+#   lldb -o 'process connect --plugin wasm connect://127.0.0.1:1234'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: threads-demo-wasm-debug
+spec:
+  runtimeClassName: wasmtime
+  restartPolicy: Never
+  containers:
+    - name: demo
+      # A debug build: its DWARF debug info names the source files.
+      image: docker.io/library/threads-demo-wasm-debug:latest
+      imagePullPolicy: Never # imported into k3s's containerd, not in a registry
+      args: ["a", "b"]
+      env:
+        # The gdbstub listens on the pod's 127.0.0.1:1234, which
+        # kubectl port-forward reaches.
+        - name: WASMTIME_DEBUG_PORT
+          value: "1234"
