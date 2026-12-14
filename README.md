@@ -40,7 +40,9 @@ Developed on Linux (WSL2). The scripts need `bash`, `ss` and `pkill`.
 | componentize-js | 0.25.0 | `~/wasi-component-tools/js/node_modules/.bin/componentize-js` | `COMPONENTIZE_JS` |
 
 The last four are only needed for the polyglot demos, componentize-py and
-componentize-js only for the demos with Python and JavaScript.
+componentize-js only for the demos with Python and JavaScript. The container
+image and the shim need Docker; running in Kubernetes needs k3s with
+`kubectl`, and sudo on the node.
 
 The project finds wasi-sdk through a link named `wasi-sdk` in the project
 folder, which is not in git. Create it once, pointing at your wasi-sdk:
@@ -103,7 +105,9 @@ The first run builds that wasmtime from source with `cargo install`, about
 5 minutes, into `target/container`. The demo is compiled by the `wasmtime`
 on `PATH`, or `WASMTIME`, which must have the same version, 50.0.1
 (`WASMTIME_VERSION` changes it): a precompiled component loads only in the
-wasmtime version that compiled it. Debugging does not work in the container.
+wasmtime version that compiled it. Debugging does not work in this
+container; it does with the wasm-only image below, see
+[Debug in k3s](#debug-in-k3s).
 
 ### Wasm-only image (containerd shim)
 
@@ -129,8 +133,8 @@ files and lines. The patch also adds a debug server, see
 It clones runwasi at a fixed commit, applies the patch and builds in Docker,
 so it needs no Rust or libraries on the machine. The result is a static
 binary for x86-64 Linux; containerd finds it on `PATH` as runtime
-`io.containerd.wasmtime.v1`. Tested under containerd with `ctr run` and in
-k3s.
+`io.containerd.wasmtime.v1`. Tested in k3s, running and debugging the
+threads demo.
 
 ### Run in Kubernetes (k3s)
 
@@ -187,6 +191,9 @@ In VS Code the configuration *Debug threads demo in k3s* does all of that
 (F5); sudo may ask for a password in its terminal when the image has
 changed. The pod runs a debug build of the `.wasm`, whose debug info names
 the source files on this machine, so breakpoints in them work.
+
+`docs/runwasi-call-graph.html` (also as PDF) shows how k3s, containerd and
+the shim run the demo.
 
 Limits: only a WASI command component, not a precompiled one or a core
 module. While the program waits for the debugger the pod does nothing, so
@@ -292,7 +299,8 @@ The details are in the comments of `.vscode/launch.json`,
   some values there.
 - The launch configurations attach to port 1234. `debug-server.sh` stops a
   debug server that is already on its port before it starts a new one, so
-  only one program can be debugged at a time.
+  only one program can be debugged at a time. Debugging in k3s forwards the
+  same port 1234, so it cannot run next to `debug-server.sh` either.
 
 ## Layout
 
@@ -310,6 +318,8 @@ debug-server.sh        runs a program under wasmtime's debug server
 wait-for-port.sh       waits until a debug server listens
 debugger/              patch for wasmtime's debug server, its build script and the built server
 shim/                  patch for runwasi's containerd shim for wasmtime, its build script
+k8s/                   pod manifests and scripts to run and debug the threads demo in k3s
+docs/                  how k3s runs the threads demo through the shim (HTML, SVG, PDF)
 .vscode/               launch configurations, tasks and settings
 .cargo/config.toml     target, linker and runner for wasm32-wasip3
 ```
@@ -318,8 +328,11 @@ shim/                  patch for runwasi's containerd shim for wasmtime, its bui
 
 Apache License 2.0, see `LICENSE`.
 
-Two parts come from other projects. `debugger/multi-memory.patch` is a change
-to wasmtime's debug server, and `debugger/gdbstub-52.0.0-rc.1.wasm` is built
-from wasmtime's sources with that patch applied. The WASI definitions in
-`wit/deps` are copied from the StarlingMonkey repository. Both projects are
-under the Apache License 2.0 with LLVM exceptions.
+Some parts come from other projects. `debugger/multi-memory.patch` is a
+change to wasmtime's debug server, and `debugger/gdbstub-52.0.0-rc.1.wasm` is
+built from wasmtime's sources with that patch applied. The WASI definitions
+in `wit/deps` are copied from the StarlingMonkey repository. Both projects
+are under the Apache License 2.0 with LLVM exceptions.
+`shim/wasip3-threading.patch` is a change to runwasi, which is under the
+Apache License 2.0; the shim that `shim/build.sh` builds from it contains
+that gdbstub.
