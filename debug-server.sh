@@ -3,7 +3,7 @@
 # LLDB. wasmtime waits for a debugger to connect and continue before it
 # executes any guest code.
 #
-#   ./debug-server.sh <bin> [program args...]   e.g. ./debug-server.sh wasi-test
+#   ./debug-server.sh <bin> [program args...]   e.g. ./debug-server.sh threads-demo
 #   ./debug-server.sh <path.wasm> [args...]     e.g. target/polyglot/polyglot.wasm
 #   ./debug-server.sh stop                      end a server left on the port
 #

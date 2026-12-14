@@ -12,9 +12,9 @@
     {
       // Background task: VS Code treats it as ready once wasmtime prints
       // "Debugger listening on ...", then starts the debugger.
-      "label": "wasmtime: debug server (wasi-test)",
+      "label": "wasmtime: debug server (threads-demo)",
       "type": "shell",
-      "command": "${workspaceFolder}/debug-server.sh wasi-test",
+      "command": "${workspaceFolder}/debug-server.sh threads-demo",
       "dependsOn": "cargo: build",
       "isBackground": true,
       "problemMatcher": {

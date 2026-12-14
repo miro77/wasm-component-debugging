@@ -13,7 +13,7 @@ server, and the tool versions below are the ones it was worked out with.
 
 | Demo | Sources | What it shows |
 | --- | --- | --- |
-| `wasi-test` | `src/main.rs` | Rust with cooperative threads (`std::thread`) |
+| `threads-demo` | `src/bin/threads-demo.rs` | Rust with cooperative threads (`std::thread`) |
 | `async-demo` | `src/bin/async-demo.rs` | Rust async: host timers, joined futures, a spawned task, a component-model stream |
 | `polyglot` | `src/bin/polyglot.rs`, `cpp/text_stats.cpp` | Rust calls C++ |
 | `polyglot-py` | `src/bin/polyglot-py.rs`, `cpp/text_stats.cpp`, `python/text_tools.py` | Rust calls C++ and Python |
@@ -58,7 +58,7 @@ VS Code extensions (also listed in `.vscode/extensions.json`):
 The two Rust-only demos:
 
 ```sh
-cargo run --bin wasi-test
+cargo run --bin threads-demo
 cargo run --bin async-demo
 ```
 
@@ -79,6 +79,22 @@ wasmtime run -W component-model-threading target/polyglot/polyglot-chain.wasm
 `-W component-model-threading` is required: wasmtime refuses to load the
 programs without it. `cargo run` adds it (`runner` in `.cargo/config.toml`).
 
+## Container
+
+`build-container.sh` puts the threads demo (`threads-demo`) into a container
+image with no base image: a release build of the demo (170 KB), a stripped
+wasmtime and the glibc libraries that wasmtime links to. The image is about
+50 MB, 16.5 MB compressed, almost all of it wasmtime.
+
+```sh
+./build-container.sh                 # image threads-demo:latest; or give a name
+docker run --rm threads-demo a b     # arguments go to the demo
+```
+
+It uses the `wasmtime` on `PATH`, or `WASMTIME`. The build context is
+assembled in `target/container`, from `container/Dockerfile`. Debugging does
+not work in the container.
+
 ## Debug in VS Code
 
 Open the folder, choose a configuration in *Run and Debug* and press F5. Each
@@ -87,7 +103,7 @@ attaches. The program runs to your first breakpoint.
 
 | Configuration | Breakpoints work in |
 | --- | --- |
-| Debug threads demo (wasi-test) | Rust |
+| Debug threads demo (threads-demo) | Rust |
 | Debug async demo (async-demo) | Rust |
 | Debug Rust + C++ demo (polyglot) | Rust, C++ |
 | Debug Rust + C++ + Python demo (polyglot-py) | Rust, C++ |
@@ -104,7 +120,7 @@ first calls into that language.
 Without VS Code, for Rust and C++, with an LLDB that has the Wasm plugin:
 
 ```sh
-./debug-server.sh wasi-test                        # or a path: target/polyglot/polyglot.wasm
+./debug-server.sh threads-demo                     # or a path: target/polyglot/polyglot.wasm
 lldb -o 'process connect --plugin wasm connect://127.0.0.1:1234'
 ```
 
@@ -181,14 +197,15 @@ The details are in the comments of `.vscode/launch.json`,
 ## Layout
 
 ```
-src/main.rs            threads demo (wasi-test)
-src/bin/               async demo and the Rust programs of the polyglot demos
+src/bin/               threads demo, async demo and the Rust programs of the polyglot demos
 cpp/                   C++ components
 python/                Python components and wasm_debugger.py
 js/                    JavaScript component
 wit/polyglot.wit       interfaces and worlds of the polyglot demos
 wit/deps/              WASI 0.2.3 definitions for the JavaScript component
 build-polyglot.sh      builds and composes a polyglot demo
+build-container.sh     builds a container image of the threads demo
+container/Dockerfile   Dockerfile of that image
 debug-server.sh        runs a program under wasmtime's debug server
 wait-for-port.sh       waits until a debug server listens
 debugger/              patch for wasmtime's debug server, its build script and the built server

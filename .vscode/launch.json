@@ -51,10 +51,10 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Debug threads demo (wasi-test)",
+      "name": "Debug threads demo (threads-demo)",
       "type": "lldb",
       "request": "attach",
-      "preLaunchTask": "wasmtime: debug server (wasi-test)",
+      "preLaunchTask": "wasmtime: debug server (threads-demo)",
       "postDebugTask": "wasmtime: stop debug server",
       "initCommands": ["settings set target.language c++"],
       "targetCreateCommands": [],
