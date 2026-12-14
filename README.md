@@ -28,6 +28,12 @@ components into one program.
 
 Developed on Linux (WSL2). The scripts need `bash`, `ss` and `pkill`.
 
+`./setup.sh` installs the tools below that are missing, for the current user
+and without sudo, into the places in the table, and creates the `wasi-sdk`
+link. `./setup.sh --check` only reports what is missing. Docker, k3s,
+python3 (with venv, for componentize-py) and node (with npm, for
+componentize-js) it only checks; install those yourself.
+
 | Tool | Version | Where the project looks for it | Override |
 | --- | --- | --- | --- |
 | Rust | 1.100.1 with target `wasm32-wasip3` | `rust-toolchain.toml` (rustup installs it) | |
@@ -45,7 +51,8 @@ image and the shim need Docker; running in Kubernetes needs k3s with
 `kubectl`, and sudo on the node.
 
 The project finds wasi-sdk through a link named `wasi-sdk` in the project
-folder, which is not in git. Create it once, pointing at your wasi-sdk:
+folder, which is not in git. `./setup.sh` creates it; to use a wasi-sdk of
+your own instead, create it yourself:
 
 ```sh
 ln -s ../wasi-component-tools/wasi-sdk-35.0-x86_64-linux wasi-sdk
@@ -311,6 +318,7 @@ python/                Python components and wasm_debugger.py
 js/                    JavaScript component
 wit/polyglot.wit       interfaces and worlds of the polyglot demos
 wit/deps/              WASI 0.2.3 definitions for the JavaScript component
+setup.sh               installs the tools (see Requirements)
 build-polyglot.sh      builds and composes a polyglot demo
 build-container.sh     builds a container image of the threads demo
 container/Dockerfile   Dockerfile of that image
