@@ -60,7 +60,10 @@ rustup target list --installed --toolchain "$toolchain" | grep -qx wasm32-wasip2
   rustup target add wasm32-wasip2 --toolchain "$toolchain"
 # The build runs outside this project on purpose: inside it, cargo would also
 # read .cargo/config.toml, which is for the wasm32-wasip3 programs.
-(cd "$src" && cargo "+$toolchain" build --release --target wasm32-wasip2 \
+# --remap-path-prefix keeps the paths of the build machine (home folder with
+# the user name, temporary folder) out of the panic messages in the .wasm.
+(cd "$src" && RUSTFLAGS="--remap-path-prefix=$src=/wasmtime --remap-path-prefix=$HOME=/home" \
+  cargo "+$toolchain" build --release --target wasm32-wasip2 \
   --package wasmtime-internal-gdbstub-component)
 cp "$src/target/wasm32-wasip2/release/wasmtime_internal_gdbstub_component.wasm" "$out"
 echo "built ${out#"$PWD"/}"
