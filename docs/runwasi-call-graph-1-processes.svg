@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-label="kubectl creates the pod in the kube-apiserver; the kubelet, in the same k3s process, resolves RuntimeClass wasmtime and calls containerd over CRI; containerd looks up the wasmtime runtime in its config and starts containerd-shim-wasmtime-v1, which creates the container with youki and runs the ELF pause container natively and the .wasm entrypoint in wasmtime 50.">
+  <title>Which process starts which</title>
+  <style>
+  svg { color: #1f2328; }
+  text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: currentColor; }
+  .t { font-size: 13px; font-weight: 600; }
+  .s { font-size: 11px; fill: #59636e; }
+  .l { font-size: 11px; }
+  .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .g { font-size: 12px; font-weight: 600; fill: #59636e; }
+  .box { fill: #f6f8fa; stroke: currentColor; stroke-width: 1.2; }
+  .grp { fill: #fbfbfc; stroke: #59636e; stroke-width: 1; stroke-dasharray: 5 4; }
+  .acc { fill: #fff4ec; stroke: #d9480f; stroke-width: 2; }
+  .grp-acc { fill: none; stroke: #d9480f; stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .ln { fill: none; stroke: currentColor; stroke-width: 1.3; }
+  .ln-acc { fill: none; stroke: #d9480f; stroke-width: 2; }
+  .ret { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-dasharray: 5 4; }
+  .life { stroke: #d1d9e0; stroke-width: 1.2; stroke-dasharray: 3 4; }
+  .tag { fill: #d9480f; font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+  .acc-text { fill: #d9480f; }
+</style>
+  <rect width="960" height="640" fill="#ffffff"/>
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+
+  <!-- kubectl -->
+  <rect class="box" x="380" y="16" width="200" height="44" rx="6"/>
+  <text class="t m" x="480" y="43" text-anchor="middle">kubectl apply</text>
+  <line class="ln" x1="480" y1="60" x2="480" y2="136" marker-end="url(#a1)"/>
+  <text class="l" x="490" y="84">create Pod</text>
+  <text class="s m" x="490" y="98">runtimeClassName: wasmtime</text>
+
+  <!-- k3s -->
+  <rect class="grp" x="20" y="110" width="920" height="100" rx="8"/>
+  <text class="g" x="34" y="130">k3s.service (one process)</text>
+  <rect class="box" x="360" y="138" width="240" height="56" rx="6"/>
+  <text class="t" x="480" y="162" text-anchor="middle">kube-apiserver</text>
+  <text class="s" x="480" y="180" text-anchor="middle">stores the Pod</text>
+  <rect class="box" x="670" y="138" width="240" height="56" rx="6"/>
+  <text class="t" x="790" y="162" text-anchor="middle">kubelet</text>
+  <text class="s" x="790" y="180" text-anchor="middle">RuntimeClass → handler wasmtime</text>
+  <line class="ln" x1="600" y1="166" x2="668" y2="166" marker-end="url(#a1)"/>
+  <text class="l" x="634" y="158" text-anchor="middle">watch</text>
+
+  <!-- kubelet -> containerd -->
+  <line class="ln" x1="790" y1="194" x2="790" y2="306" marker-end="url(#a1)"/>
+  <text class="l" x="780" y="232" text-anchor="end">CRI gRPC, runtime handler wasmtime</text>
+  <text class="s" x="780" y="246" text-anchor="end">RunPodSandbox, CreateContainer,</text>
+  <text class="s" x="780" y="260" text-anchor="end">StartContainer</text>
+
+  <!-- containerd -->
+  <rect class="grp" x="20" y="280" width="920" height="96" rx="8"/>
+  <text class="g" x="34" y="300">containerd 2.3.2-k3s2 (started by k3s)</text>
+  <rect class="box" x="670" y="308" width="240" height="56" rx="6"/>
+  <text class="t" x="790" y="332" text-anchor="middle">CRI plugin</text>
+  <text class="s" x="790" y="350" text-anchor="middle">images in namespace k8s.io</text>
+  <rect class="box" x="60" y="308" width="540" height="56" rx="6"/>
+  <text class="t m" x="330" y="332" text-anchor="middle">config.toml: runtimes.'wasmtime'</text>
+  <text class="s m" x="330" y="350" text-anchor="middle">BinaryName = /usr/local/bin/containerd-shim-wasmtime-v1</text>
+  <line class="ln" x1="670" y1="336" x2="602" y2="336" marker-end="url(#a1)"/>
+  <text class="l" x="636" y="328" text-anchor="middle">looks up</text>
+
+  <!-- containerd -> shim -->
+  <line class="ln" x1="790" y1="364" x2="790" y2="456" marker-end="url(#a1)"/>
+  <text class="l" x="780" y="398" text-anchor="end">exec the shim, then ttrpc</text>
+  <text class="s" x="780" y="412" text-anchor="end">Task: Create, Start, Wait, Delete</text>
+
+  <!-- shim -->
+  <rect class="grp-acc" x="20" y="430" width="920" height="190" rx="8"/>
+  <text class="g" x="34" y="450">containerd-shim-wasmtime-v1 (runwasi + patch, one per pod)</text>
+  <rect class="box" x="670" y="458" width="240" height="56" rx="6"/>
+  <text class="t" x="790" y="482" text-anchor="middle">Task service</text>
+  <text class="s" x="790" y="500" text-anchor="middle">containerd-shimkit, ttrpc</text>
+  <rect class="box" x="360" y="458" width="240" height="56" rx="6"/>
+  <text class="t" x="480" y="482" text-anchor="middle">youki libcontainer</text>
+  <text class="s" x="480" y="500" text-anchor="middle">namespaces, cgroups, rootfs</text>
+  <rect class="box" x="60" y="458" width="240" height="56" rx="6"/>
+  <text class="t" x="180" y="482" text-anchor="middle">Executor</text>
+  <text class="s" x="180" y="500" text-anchor="middle">entrypoint ELF or script? else Wasm</text>
+  <line class="ln" x1="670" y1="486" x2="602" y2="486" marker-end="url(#a1)"/>
+  <text class="l" x="636" y="478" text-anchor="middle">create</text>
+  <line class="ln" x1="360" y1="486" x2="302" y2="486" marker-end="url(#a1)"/>
+  <text class="l" x="331" y="478" text-anchor="middle">exec</text>
+
+  <rect class="box" x="60" y="548" width="240" height="56" rx="6"/>
+  <text class="t" x="180" y="572" text-anchor="middle">pause → native process</text>
+  <text class="s" x="180" y="590" text-anchor="middle">youki default executor</text>
+  <line class="ln" x1="180" y1="514" x2="180" y2="546" marker-end="url(#a1)"/>
+  <text class="l" x="188" y="535">ELF</text>
+
+  <rect class="acc" x="360" y="548" width="550" height="56" rx="6"/>
+  <text class="t" x="635" y="572" text-anchor="middle">WasmtimeSandbox · wasmtime 50</text>
+  <text class="s" x="635" y="590" text-anchor="middle">runs /threads-demo.wasm (figures 2 and 3)</text>
+  <polyline class="ln" points="300,506 330,506 330,576 358,576" marker-end="url(#a1)"/>
+  <text class="l" x="336" y="538">Wasm</text>
+</svg>

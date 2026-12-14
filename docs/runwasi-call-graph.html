@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How k3s runs the threads demo through the runwasi wasmtime shim</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --box: #f6f8fa; --group: #fbfbfc;
+    --line: #d1d9e0; --accent: #d9480f; --accent-box: #fff4ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --box: #161b22; --group: #10151c;
+      --line: #3d444d; --accent: #ff8a4c; --accent-box: #2a1a10;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1000px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 19px; margin: 40px 0 8px; }
+  p, li { max-width: 72ch; }
+  p.lede { color: var(--muted); margin-top: 0; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  figure { margin: 16px 0 8px; }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; max-width: 80ch; }
+  .key { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--accent);
+         background: var(--accent-box); border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+  table { border-collapse: collapse; margin: 8px 0; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+
+  @media print {
+    main { max-width: none; padding: 0; }
+    body { font-size: 13px; }
+    h2 { margin-top: 24px; }
+    h2.pb { break-before: page; margin-top: 0; }
+    figure, table, ul { break-inside: avoid; }
+  }
+
+  /* SVG classes (styled from the page, so they follow the light/dark theme) */
+  svg text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: currentColor; }
+  svg .t { font-size: 13px; font-weight: 600; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .l { font-size: 11px; }
+  svg .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  svg .g  { font-size: 12px; font-weight: 600; fill: var(--muted); }
+  svg .box { fill: var(--box); stroke: currentColor; stroke-width: 1.2; }
+  svg .grp { fill: var(--group); stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 4; }
+  svg .acc { fill: var(--accent-box); stroke: var(--accent); stroke-width: 2; }
+  svg .grp-acc { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  svg .ln { fill: none; stroke: currentColor; stroke-width: 1.3; }
+  svg .ln-acc { fill: none; stroke: var(--accent); stroke-width: 2; }
+  svg .ret { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 3 4; }
+  svg .tag { fill: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+  svg .acc-text { fill: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>How k3s runs the threads demo through the runwasi wasmtime shim</h1>
+<p class="lede">The path from <code>kubectl apply</code> to <code>Grand total: 60</code> for a pod with
+<code>runtimeClassName: wasmtime</code> whose image holds nothing but <code>threads-demo.wasm</code>.
+Single-node k3s v1.36.2, containerd 2.3.2-k3s2, runwasi <code>containerd-shim-wasmtime</code> 0.6.1 at
+<code>f1401719</code> with <code>shim/wasip3-threading.patch</code>.</p>
+
+<p><span class="key"></span>Orange marks what <code>shim/wasip3-threading.patch</code> changes. Everything
+else is stock k3s, containerd and runwasi.</p>
+
+<h2>1. Which process starts which</h2>
+<figure>
+<svg viewBox="0 0 960 640" role="img" aria-label="kubectl creates the pod in the kube-apiserver; the kubelet, in the same k3s process, resolves RuntimeClass wasmtime and calls containerd over CRI; containerd looks up the wasmtime runtime in its config and starts containerd-shim-wasmtime-v1, which creates the container with youki and runs the ELF pause container natively and the .wasm entrypoint in wasmtime 50.">
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+
+  <!-- kubectl -->
+  <rect class="box" x="380" y="16" width="200" height="44" rx="6"/>
+  <text class="t m" x="480" y="43" text-anchor="middle">kubectl apply</text>
+  <line class="ln" x1="480" y1="60" x2="480" y2="136" marker-end="url(#a1)"/>
+  <text class="l" x="490" y="84">create Pod</text>
+  <text class="s m" x="490" y="98">runtimeClassName: wasmtime</text>
+
+  <!-- k3s -->
+  <rect class="grp" x="20" y="110" width="920" height="100" rx="8"/>
+  <text class="g" x="34" y="130">k3s.service (one process)</text>
+  <rect class="box" x="360" y="138" width="240" height="56" rx="6"/>
+  <text class="t" x="480" y="162" text-anchor="middle">kube-apiserver</text>
+  <text class="s" x="480" y="180" text-anchor="middle">stores the Pod</text>
+  <rect class="box" x="670" y="138" width="240" height="56" rx="6"/>
+  <text class="t" x="790" y="162" text-anchor="middle">kubelet</text>
+  <text class="s" x="790" y="180" text-anchor="middle">RuntimeClass → handler wasmtime</text>
+  <line class="ln" x1="600" y1="166" x2="668" y2="166" marker-end="url(#a1)"/>
+  <text class="l" x="634" y="158" text-anchor="middle">watch</text>
+
+  <!-- kubelet -> containerd -->
+  <line class="ln" x1="790" y1="194" x2="790" y2="306" marker-end="url(#a1)"/>
+  <text class="l" x="780" y="232" text-anchor="end">CRI gRPC, runtime handler wasmtime</text>
+  <text class="s" x="780" y="246" text-anchor="end">RunPodSandbox, CreateContainer,</text>
+  <text class="s" x="780" y="260" text-anchor="end">StartContainer</text>
+
+  <!-- containerd -->
+  <rect class="grp" x="20" y="280" width="920" height="96" rx="8"/>
+  <text class="g" x="34" y="300">containerd 2.3.2-k3s2 (started by k3s)</text>
+  <rect class="box" x="670" y="308" width="240" height="56" rx="6"/>
+  <text class="t" x="790" y="332" text-anchor="middle">CRI plugin</text>
+  <text class="s" x="790" y="350" text-anchor="middle">images in namespace k8s.io</text>
+  <rect class="box" x="60" y="308" width="540" height="56" rx="6"/>
+  <text class="t m" x="330" y="332" text-anchor="middle">config.toml: runtimes.'wasmtime'</text>
+  <text class="s m" x="330" y="350" text-anchor="middle">BinaryName = /usr/local/bin/containerd-shim-wasmtime-v1</text>
+  <line class="ln" x1="670" y1="336" x2="602" y2="336" marker-end="url(#a1)"/>
+  <text class="l" x="636" y="328" text-anchor="middle">looks up</text>
+
+  <!-- containerd -> shim -->
+  <line class="ln" x1="790" y1="364" x2="790" y2="456" marker-end="url(#a1)"/>
+  <text class="l" x="780" y="398" text-anchor="end">exec the shim, then ttrpc</text>
+  <text class="s" x="780" y="412" text-anchor="end">Task: Create, Start, Wait, Delete</text>
+
+  <!-- shim -->
+  <rect class="grp-acc" x="20" y="430" width="920" height="190" rx="8"/>
+  <text class="g" x="34" y="450">containerd-shim-wasmtime-v1 (runwasi + patch, one per pod)</text>
+  <rect class="box" x="670" y="458" width="240" height="56" rx="6"/>
+  <text class="t" x="790" y="482" text-anchor="middle">Task service</text>
+  <text class="s" x="790" y="500" text-anchor="middle">containerd-shimkit, ttrpc</text>
+  <rect class="box" x="360" y="458" width="240" height="56" rx="6"/>
+  <text class="t" x="480" y="482" text-anchor="middle">youki libcontainer</text>
+  <text class="s" x="480" y="500" text-anchor="middle">namespaces, cgroups, rootfs</text>
+  <rect class="box" x="60" y="458" width="240" height="56" rx="6"/>
+  <text class="t" x="180" y="482" text-anchor="middle">Executor</text>
+  <text class="s" x="180" y="500" text-anchor="middle">entrypoint ELF or script? else Wasm</text>
+  <line class="ln" x1="670" y1="486" x2="602" y2="486" marker-end="url(#a1)"/>
+  <text class="l" x="636" y="478" text-anchor="middle">create</text>
+  <line class="ln" x1="360" y1="486" x2="302" y2="486" marker-end="url(#a1)"/>
+  <text class="l" x="331" y="478" text-anchor="middle">exec</text>
+
+  <rect class="box" x="60" y="548" width="240" height="56" rx="6"/>
+  <text class="t" x="180" y="572" text-anchor="middle">pause → native process</text>
+  <text class="s" x="180" y="590" text-anchor="middle">youki default executor</text>
+  <line class="ln" x1="180" y1="514" x2="180" y2="546" marker-end="url(#a1)"/>
+  <text class="l" x="188" y="535">ELF</text>
+
+  <rect class="acc" x="360" y="548" width="550" height="56" rx="6"/>
+  <text class="t" x="635" y="572" text-anchor="middle">WasmtimeSandbox · wasmtime 50</text>
+  <text class="s" x="635" y="590" text-anchor="middle">runs /threads-demo.wasm (figures 2 and 3)</text>
+  <polyline class="ln" points="300,506 330,506 330,576 358,576" marker-end="url(#a1)"/>
+  <text class="l" x="336" y="538">Wasm</text>
+</svg>
+<figcaption>Figure 1. kube-apiserver, kubelet and containerd all belong to k3s. containerd starts the shim
+as a separate process for each pod. It finds the shim through the <code>wasmtime</code> runtime that k3s
+added to its config, because the binary was on <code>PATH</code> when k3s started. The pod's
+<code>pause</code> container goes through the same shim, but it's an ELF binary, so youki runs it
+natively. Only the <code>.wasm</code> entrypoint reaches wasmtime.</figcaption>
+</figure>
+
+<h2 class="pb">2. The calls when the pod starts</h2>
+<figure>
+<svg viewBox="0 0 960 650" role="img" aria-label="Sequence: kubelet asks containerd for the sandbox, containerd starts the shim, which runs pause natively; kubelet then creates and starts the container; the shim compiles and instantiates the component in wasmtime, which calls wasi:cli/run@0.3 in the guest; the guest spawns three cooperative threads, writes to stdout, returns, and the exit code travels back to the kubelet, which marks the pod Completed.">
+  <defs>
+    <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+    <marker id="a2o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#e8590c"/>
+    </marker>
+  </defs>
+
+  <!-- lanes -->
+  <rect class="box" x="15"  y="16" width="150" height="40" rx="6"/><text class="t" x="90"  y="41" text-anchor="middle">kubelet</text>
+  <rect class="box" x="195" y="16" width="150" height="40" rx="6"/><text class="t" x="270" y="41" text-anchor="middle">containerd</text>
+  <rect class="box" x="385" y="16" width="150" height="40" rx="6"/><text class="t" x="460" y="41" text-anchor="middle">shim (runwasi)</text>
+  <rect class="acc" x="575" y="16" width="150" height="40" rx="6"/><text class="t" x="650" y="41" text-anchor="middle">wasmtime 50</text>
+  <rect class="box" x="785" y="16" width="150" height="40" rx="6"/><text class="t m" x="860" y="41" text-anchor="middle">threads-demo.wasm</text>
+  <line class="life" x1="90"  y1="56" x2="90"  y2="636"/>
+  <line class="life" x1="270" y1="56" x2="270" y2="636"/>
+  <line class="life" x1="460" y1="56" x2="460" y2="636"/>
+  <line class="life" x1="650" y1="56" x2="650" y2="636"/>
+  <line class="life" x1="860" y1="56" x2="860" y2="636"/>
+
+  <!-- sandbox -->
+  <line class="ln" x1="90" y1="96" x2="268" y2="96" marker-end="url(#a2)"/>
+  <text class="l" x="180" y="89" text-anchor="middle">RunPodSandbox (wasmtime)</text>
+  <line class="ln" x1="270" y1="132" x2="458" y2="132" marker-end="url(#a2)"/>
+  <text class="l" x="365" y="125" text-anchor="middle">exec shim start (new process)</text>
+  <line class="ln" x1="270" y1="168" x2="458" y2="168" marker-end="url(#a2)"/>
+  <text class="l" x="365" y="161" text-anchor="middle">Task Create, Start: pause</text>
+  <text class="s" x="470" y="172">pause runs natively (ELF)</text>
+
+  <!-- container -->
+  <line class="ln" x1="90" y1="212" x2="268" y2="212" marker-end="url(#a2)"/>
+  <text class="l" x="180" y="205" text-anchor="middle">Create, StartContainer</text>
+  <line class="ln" x1="270" y1="248" x2="458" y2="248" marker-end="url(#a2)"/>
+  <text class="l" x="365" y="241" text-anchor="middle">Task Create (OCI spec, rootfs)</text>
+  <line class="ln" x1="270" y1="284" x2="458" y2="284" marker-end="url(#a2)"/>
+  <text class="l" x="365" y="277" text-anchor="middle">Task Start</text>
+
+  <line class="ln" x1="460" y1="320" x2="648" y2="320" marker-end="url(#a2)"/>
+  <text class="l m" x="555" y="313" text-anchor="middle">Component::from_binary</text>
+  <line class="ln-acc" x1="460" y1="356" x2="648" y2="356" marker-end="url(#a2o)"/>
+  <text class="l acc-text" x="555" y="349" text-anchor="middle">link WASI 0.2 + 0.3, instantiate</text>
+  <line class="ln-acc" x1="650" y1="392" x2="858" y2="392" marker-end="url(#a2o)"/>
+  <text class="l acc-text" x="755" y="385" text-anchor="middle">call wasi:cli/run@0.3 (run_concurrent)</text>
+
+  <polyline class="ln" points="860,420 900,420 900,444 862,444" marker-end="url(#a2)"/>
+  <text class="l" x="850" y="436" text-anchor="end">thread::spawn ×3, cooperative</text>
+
+  <!-- results back -->
+  <line class="ret" x1="860" y1="482" x2="272" y2="482" marker-end="url(#a2)"/>
+  <text class="l" x="565" y="475" text-anchor="middle">stdout through the container FIFO → /var/log/pods/… (kubectl logs)</text>
+  <line class="ret" x1="860" y1="518" x2="652" y2="518" marker-end="url(#a2)"/>
+  <text class="l" x="755" y="511" text-anchor="middle">run returns Ok</text>
+  <line class="ret" x1="650" y1="554" x2="462" y2="554" marker-end="url(#a2)"/>
+  <text class="l" x="555" y="547" text-anchor="middle">exit code 0</text>
+  <line class="ret" x1="460" y1="590" x2="272" y2="590" marker-end="url(#a2)"/>
+  <text class="l" x="365" y="583" text-anchor="middle">TaskExit, status 0</text>
+  <line class="ret" x1="270" y1="626" x2="92" y2="626" marker-end="url(#a2)"/>
+  <text class="l" x="180" y="619" text-anchor="middle">Exited 0 → pod Completed</text>
+</svg>
+<figcaption>Figure 2. Solid arrows are calls and dashed arrows are results. The shim compiles the
+component with Cranelift on every start, because the image layer is a plain file and not an OCI Wasm
+layer that runwasi would precompile and cache. The three worker threads are component-model threads
+inside one wasmtime store, not OS threads.</figcaption>
+</figure>
+
+<h2 class="pb">3. Inside the shim: which code path runs</h2>
+<figure>
+<svg viewBox="0 0 960 620" role="img" aria-label="Flow inside the patched shim: the engine enables component model, async and threading; a core module runs as WASI 0.1 _start; a component exporting wasi:http/incoming-handler runs as an HTTP proxy; otherwise it is linked with WASI 0.2 and 0.3 and instantiated; if it exports wasi:cli/run@0.3 the shim calls it inside run_concurrent, which is the path threads-demo takes, else it calls the WASI 0.2 run; both paths map the result to an exit code.">
+  <defs>
+    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+    <marker id="a3o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#e8590c"/>
+    </marker>
+  </defs>
+
+  <rect class="box" x="170" y="16" width="320" height="44" rx="6"/>
+  <text class="t" x="330" y="34" text-anchor="middle">Task Start</text>
+  <text class="s m" x="330" y="51" text-anchor="middle">entrypoint /threads-demo.wasm</text>
+  <line class="ln" x1="330" y1="60" x2="330" y2="90" marker-end="url(#a3)"/>
+
+  <rect class="acc" x="170" y="92" width="320" height="52" rx="6"/>
+  <text class="tag" x="160" y="122" text-anchor="end">PATCH</text>
+  <text class="t m" x="330" y="114" text-anchor="middle">engine_config()</text>
+  <text class="s" x="330" y="132" text-anchor="middle">component model, async, threading</text>
+  <line class="ln-acc" x1="330" y1="144" x2="330" y2="174" marker-end="url(#a3o)"/>
+
+  <rect class="box" x="170" y="176" width="320" height="44" rx="22"/>
+  <text class="t" x="330" y="203" text-anchor="middle">core module or component?</text>
+  <line class="ln" x1="490" y1="198" x2="598" y2="198" marker-end="url(#a3)"/>
+  <text class="l" x="544" y="190" text-anchor="middle">module</text>
+  <rect class="box" x="600" y="176" width="320" height="44" rx="6"/>
+  <text class="t" x="760" y="194" text-anchor="middle">WASI 0.1 module</text>
+  <text class="s m" x="760" y="211" text-anchor="middle">call _start</text>
+  <line class="ln-acc" x1="330" y1="220" x2="330" y2="250" marker-end="url(#a3o)"/>
+  <text class="l acc-text" x="338" y="240">component</text>
+
+  <rect class="box" x="170" y="252" width="320" height="44" rx="22"/>
+  <text class="t m" x="330" y="279" text-anchor="middle">exports wasi:http/incoming-handler?</text>
+  <line class="ln" x1="490" y1="274" x2="598" y2="274" marker-end="url(#a3)"/>
+  <text class="l" x="544" y="266" text-anchor="middle">yes</text>
+  <rect class="box" x="600" y="252" width="320" height="44" rx="6"/>
+  <text class="t" x="760" y="270" text-anchor="middle">HTTP proxy server</text>
+  <text class="s" x="760" y="287" text-anchor="middle">wasi-http, WASI 0.2</text>
+  <line class="ln-acc" x1="330" y1="296" x2="330" y2="326" marker-end="url(#a3o)"/>
+  <text class="l acc-text" x="338" y="316">no (wasi:cli/run)</text>
+
+  <rect class="acc" x="170" y="328" width="320" height="52" rx="6"/>
+  <text class="tag" x="160" y="358" text-anchor="end">PATCH</text>
+  <text class="t" x="330" y="350" text-anchor="middle">link WASI 0.2 + WASI 0.3</text>
+  <text class="s m" x="330" y="368" text-anchor="middle">linker.instantiate_async</text>
+  <line class="ln-acc" x1="330" y1="380" x2="330" y2="410" marker-end="url(#a3o)"/>
+
+  <rect class="acc" x="170" y="412" width="320" height="44" rx="22"/>
+  <text class="t m" x="330" y="439" text-anchor="middle">exports wasi:cli/run@0.3?</text>
+  <line class="ln" x1="490" y1="434" x2="598" y2="434" marker-end="url(#a3)"/>
+  <text class="l" x="544" y="426" text-anchor="middle">no</text>
+  <rect class="box" x="600" y="412" width="320" height="44" rx="6"/>
+  <text class="t" x="760" y="430" text-anchor="middle">WASI 0.2 command</text>
+  <text class="s m" x="760" y="447" text-anchor="middle">wasi:cli/run@0.2 call_run</text>
+  <line class="ln-acc" x1="330" y1="456" x2="330" y2="486" marker-end="url(#a3o)"/>
+  <text class="l acc-text" x="338" y="476">yes (threads-demo)</text>
+
+  <rect class="acc" x="170" y="488" width="320" height="52" rx="6"/>
+  <text class="tag" x="160" y="518" text-anchor="end">PATCH</text>
+  <text class="t m" x="330" y="510" text-anchor="middle">store.run_concurrent(call_run)</text>
+  <text class="s" x="330" y="528" text-anchor="middle">async run, threads in the event loop</text>
+  <line class="ln" x1="330" y1="540" x2="330" y2="566" marker-end="url(#a3)"/>
+
+  <rect class="box" x="170" y="568" width="320" height="44" rx="6"/>
+  <text class="t" x="330" y="586" text-anchor="middle">exit code</text>
+  <text class="s m" x="330" y="603" text-anchor="middle">Ok → 0, I32Exit(n) → n</text>
+  <polyline class="ln" points="760,456 760,590 492,590" marker-end="url(#a3)"/>
+</svg>
+<figcaption>Figure 3. Orange is the path the threads demo takes. Released runwasi 0.6.1 has none of the
+orange steps. Its wasmtime 36 engine rejects the component, which needs component-model threading, and
+it only calls <code>wasi:cli/run@0.2</code>. Two cases are left out: precompiled layers, and a component
+that exports neither HTTP nor <code>wasi:cli/run</code>, which gets its entry function called
+directly.</figcaption>
+</figure>
+
+<h2 class="pb">What the patch changes</h2>
+<table>
+  <tr><th>Where</th><th>Before (0.6.1)</th><th>After</th></tr>
+  <tr><td><code>Cargo.toml</code></td><td>wasmtime 36</td><td>wasmtime 50, with <code>component-model-async</code> and wasmtime-wasi <code>p3</code></td></tr>
+  <tr><td><code>engine_config()</code></td><td>component model, async support</td><td>also <code>wasm_component_model_async</code> and <code>wasm_component_model_threading</code>, shared with the precompiler</td></tr>
+  <tr><td>linker</td><td>WASI 0.2</td><td>WASI 0.2 and <code>wasmtime_wasi::p3::add_to_linker</code></td></tr>
+  <tr><td>command run</td><td><code>wasi:cli/run@0.2</code></td><td><code>wasi:cli/run@0.3</code> in <code>run_concurrent</code>, with 0.2 as the fallback</td></tr>
+</table>
+
+<h2>Two things that tripped us up</h2>
+<ul>
+  <li>k3s adds a containerd runtime only for the shims that are on <code>PATH</code> when it starts. After
+    installing the binary in <code>/usr/local/bin</code>, restart <code>k3s</code>. The
+    <code>wasmtime</code> RuntimeClass exists either way, so its presence proves nothing.</li>
+  <li>Build the wasm-only image for <code>linux/amd64</code>, not <code>wasi/wasm</code>. With
+    <code>wasi/wasm</code>, <code>k3s ctr images import</code> keeps only the index, and the pod fails
+    with <code>ErrImageNeverPull</code>. runwasi tells a Wasm entrypoint by its content, not by the
+    image platform.</li>
+</ul>
+
+</main>
+</body>
+</html>
