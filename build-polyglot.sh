@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-WASI_SDK="${WASI_SDK:-$HOME/wasi-sdk-34.0}"
+WASI_SDK="${WASI_SDK:-wasi-sdk}"  # the link in the project folder, see .cargo/config.toml
 # The wit-bindgen (0.24) and wac (0.6) on PATH predate WASI 0.3.
 WIT_BINDGEN="${WIT_BINDGEN:-$HOME/wasi-component-tools/wit-bindgen-0.64.1}"
 WAC="${WAC:-$HOME/wasi-component-tools/wac-0.12.1}"

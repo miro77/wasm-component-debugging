@@ -4,16 +4,17 @@ target = "wasm32-wasip3"
 # std::thread on wasm32-wasip3 needs wasi-libc built with cooperative threads.
 # Rust 1.100's bundled wasi-libc is built without them (thread::spawn returns
 # "Not supported"), so link against the cooperative-threads sysroot that ships
-# with wasi-sdk 34 instead.
+# with wasi-sdk instead: wasi-sdk 35 and later have cooperative threads in
+# their default sysroot.
 # See https://doc.rust-lang.org/nightly/rustc/platform-support/wasm32-wasip3.html
 #
-# With wasi-sdk 35 or later, cooperative threads are in the default sysroot:
-# change both paths to the new SDK and delete the --sysroot line.
+# The linker path is relative to the project folder: wasi-sdk there is a link
+# to your wasi-sdk (not in git), for example
+#   ln -s ../wasi-component-tools/wasi-sdk-35.0-x86_64-linux wasi-sdk
 [target.wasm32-wasip3]
-linker = "/path/to/wasi-sdk-34.0/bin/wasm32-wasip3-clang"
+linker = "wasi-sdk/bin/wasm32-wasip3-clang"
 rustflags = [
   "-Clink-self-contained=n",
-  "-Clink-arg=--sysroot=/path/to/wasi-sdk-34.0/share/wasi-sysroot/experimental-coop-threads",
   "-Clink-arg=-Wl,--export=cabi_realloc",
 ]
 runner = "wasmtime run -W component-model-threading"

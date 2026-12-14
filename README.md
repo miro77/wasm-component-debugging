@@ -31,7 +31,7 @@ Developed on Linux (WSL2). The scripts need `bash`, `ss` and `pkill`.
 | Tool | Version | Where the project looks for it | Override |
 | --- | --- | --- | --- |
 | Rust | 1.100.1 with target `wasm32-wasip3` | `rust-toolchain.toml` (rustup installs it) | |
-| wasi-sdk | 34.0 | `~/wasi-sdk-34.0` | `WASI_SDK`, and see below |
+| wasi-sdk | 35.0 | `wasi-sdk` in the project folder, a link | `WASI_SDK` (polyglot only), and see below |
 | wasmtime, to run | 50.0.1 works | `wasmtime` on `PATH` | |
 | wasmtime, to debug | 52 or later (52.0.0-rc.1) | `~/wasmtime-v52.0.0-rc.1-x86_64-linux/wasmtime` | `WASMTIME` |
 | wit-bindgen CLI | 0.64.1 | `~/wasi-component-tools/wit-bindgen-0.64.1` | `WIT_BINDGEN` |
@@ -42,10 +42,16 @@ Developed on Linux (WSL2). The scripts need `bash`, `ss` and `pkill`.
 The last four are only needed for the polyglot demos, componentize-py and
 componentize-js only for the demos with Python and JavaScript.
 
-`.cargo/config.toml` names the wasi-sdk linker and sysroot by absolute path.
-Change both paths there if your wasi-sdk is somewhere else. The comment in
-that file explains why the Rust programs link against the wasi-sdk sysroot
-(cooperative threads).
+The project finds wasi-sdk through a link named `wasi-sdk` in the project
+folder, which is not in git. Create it once, pointing at your wasi-sdk:
+
+```sh
+ln -s ../wasi-component-tools/wasi-sdk-35.0-x86_64-linux wasi-sdk
+```
+
+`.cargo/config.toml` names the linker relative to the project folder through
+that link. The comment there explains why the Rust programs link with
+wasi-sdk (cooperative threads).
 
 VS Code extensions (also listed in `.vscode/extensions.json`):
 
