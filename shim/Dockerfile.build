@@ -1,0 +1,4 @@
+# Build environment for the runwasi wasmtime shim: Alpine, so that the shim
+# links statically against musl and libseccomp and runs on any Linux node.
+FROM rust:1.100-alpine
+RUN apk add --no-cache musl-dev libseccomp-dev libseccomp-static protobuf-dev git

@@ -99,6 +99,27 @@ on `PATH`, or `WASMTIME`, which must have the same version, 50.0.1
 (`WASMTIME_VERSION` changes it): a precompiled component loads only in the
 wasmtime version that compiled it. Debugging does not work in the container.
 
+### Wasm-only image (containerd shim)
+
+An image can also hold nothing but the demo's `.wasm` (66 kB). Then wasmtime
+comes from the node: containerd runs the image with a shim from
+[runwasi](https://github.com/containerd/runwasi), in Kubernetes selected
+with a `RuntimeClass`. The released wasmtime shim (v0.6.1) cannot run the
+demo: it embeds wasmtime 36 and runs WASI 0.2 components only.
+`shim/wasip3-threading.patch` moves it to wasmtime 50, enables WASI 0.3 and
+component-model threading, and runs a component's `wasi:cli/run@0.3`
+export, with WASI 0.2 as the fallback.
+
+```sh
+./shim/build.sh      # -> target/shim/containerd-shim-wasmtime-v1
+```
+
+It clones runwasi at a fixed commit, applies the patch and builds in Docker,
+so it needs no Rust or libraries on the machine. The result is a static
+binary for x86-64 Linux; containerd finds it on `PATH` as runtime
+`io.containerd.wasmtime.v1`. Tested under containerd with `ctr run`, not yet
+in a Kubernetes cluster.
+
 ## Debug in VS Code
 
 Open the folder, choose a configuration in *Run and Debug* and press F5. Each
@@ -213,6 +234,7 @@ container/Dockerfile   Dockerfile of that image
 debug-server.sh        runs a program under wasmtime's debug server
 wait-for-port.sh       waits until a debug server listens
 debugger/              patch for wasmtime's debug server, its build script and the built server
+shim/                  patch for runwasi's containerd shim for wasmtime, its build script
 .vscode/               launch configurations, tasks and settings
 .cargo/config.toml     target, linker and runner for wasm32-wasip3
 ```
