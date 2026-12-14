@@ -14,6 +14,9 @@
 # Kubernetes (k3s)" in README.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# rustup's cargo, also where ~/.cargo/bin is not on PATH (a VS Code task
+# started from the desktop, for example).
+command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
 
 kubectl get runtimeclass wasmtime >/dev/null ||
   { echo "error: RuntimeClass wasmtime is missing: install the shim, see README.md" >&2; exit 1; }
