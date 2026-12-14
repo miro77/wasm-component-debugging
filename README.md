@@ -107,7 +107,8 @@ wasmtime version that compiled it. Debugging does not work in the container.
 
 ### Wasm-only image (containerd shim)
 
-An image can also hold nothing but the demo's `.wasm` (66 kB). Then wasmtime
+An image can also hold nothing but the demo's `.wasm` (170 kB, 60 kB
+compressed). Then wasmtime
 comes from the node: containerd runs the image with a shim from
 [runwasi](https://github.com/containerd/runwasi), in Kubernetes selected
 with a `RuntimeClass`. The released wasmtime shim (v0.6.1) cannot run the
@@ -123,8 +124,40 @@ export, with WASI 0.2 as the fallback.
 It clones runwasi at a fixed commit, applies the patch and builds in Docker,
 so it needs no Rust or libraries on the machine. The result is a static
 binary for x86-64 Linux; containerd finds it on `PATH` as runtime
-`io.containerd.wasmtime.v1`. Tested under containerd with `ctr run`, not yet
-in a Kubernetes cluster.
+`io.containerd.wasmtime.v1`. Tested under containerd with `ctr run` and in
+k3s.
+
+### Run in Kubernetes (k3s)
+
+Install the shim on the node and restart k3s, which then finds it on `PATH`
+and creates the `RuntimeClass` `wasmtime` by itself:
+
+```sh
+sudo install target/shim/containerd-shim-wasmtime-v1 /usr/local/bin/
+sudo systemctl restart k3s
+kubectl get runtimeclass wasmtime
+```
+
+Build the wasm-only image and import it into the containerd of k3s; the
+manifest uses `imagePullPolicy: Never`, so no registry is needed:
+
+```sh
+cargo build --release --bin threads-demo
+docker build -t threads-demo-wasm -f - target/wasm32-wasip3/release <<'EOF'
+FROM scratch
+COPY threads-demo.wasm /
+ENTRYPOINT ["/threads-demo.wasm"]
+EOF
+docker save threads-demo-wasm | sudo k3s ctr images import -
+```
+
+Then run the demo as a pod and read its output:
+
+```sh
+kubectl apply -f k8s/threads-demo.yaml
+kubectl logs threads-demo-wasm      # ... Grand total: 60 / Done.
+kubectl delete -f k8s/threads-demo.yaml
+```
 
 ## Debug in VS Code
 

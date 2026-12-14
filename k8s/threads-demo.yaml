@@ -1,0 +1,19 @@
+# The threads demo as a wasm-only image, run by the patched runwasi shim
+# (shim/wasip3-threading.patch). k3s creates the RuntimeClass "wasmtime" by
+# itself when it finds containerd-shim-wasmtime-v1 on PATH at startup.
+# See "Run in Kubernetes (k3s)" in README.md.
+#
+#   kubectl apply -f k8s/threads-demo.yaml
+#   kubectl logs threads-demo-wasm
+apiVersion: v1
+kind: Pod
+metadata:
+  name: threads-demo-wasm
+spec:
+  runtimeClassName: wasmtime
+  restartPolicy: Never
+  containers:
+    - name: demo
+      image: docker.io/library/threads-demo-wasm:latest
+      imagePullPolicy: Never # imported into k3s's containerd, not in a registry
+      args: ["a", "b"]
