@@ -115,7 +115,11 @@ with a `RuntimeClass`. The released wasmtime shim (v0.6.1) cannot run the
 demo: it embeds wasmtime 36 and runs WASI 0.2 components only.
 `shim/wasip3-threading.patch` moves it to wasmtime 50, enables WASI 0.3 and
 component-model threading, and runs a component's `wasi:cli/run@0.3`
-export, with WASI 0.2 as the fallback.
+export, with WASI 0.2 as the fallback. When a program traps or panics, the
+shim writes the error and the wasm backtrace to the container's stderr, so
+`kubectl logs` shows them; with DWARF debug info in the `.wasm` (a debug
+build, or `debug = true` in the release profile) the backtrace has source
+files and lines.
 
 ```sh
 ./shim/build.sh      # -> target/shim/containerd-shim-wasmtime-v1
@@ -158,6 +162,9 @@ kubectl apply -f k8s/threads-demo.yaml
 kubectl logs threads-demo-wasm      # ... Grand total: 60 / Done.
 kubectl delete -f k8s/threads-demo.yaml
 ```
+
+`./k8s/run.sh` does the image build, the import and the pod run in one go
+and prints the log and the exit code.
 
 ## Debug in VS Code
 

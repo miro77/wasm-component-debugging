@@ -2612,6 +2612,22 @@ index b753dfc6..4dbefa06 100644
  
  [profile.release]
  panic = "abort"
+diff --git a/crates/containerd-shim-wasm/src/sys/unix/container/executor.rs b/crates/containerd-shim-wasm/src/sys/unix/container/executor.rs
+index 357b0788..ddcc2f28 100644
+--- a/crates/containerd-shim-wasm/src/sys/unix/container/executor.rs
++++ b/crates/containerd-shim-wasm/src/sys/unix/container/executor.rs
+@@ -67,6 +67,11 @@ impl<S: Shim> LibcontainerExecutor for Executor<S> {
+                     Ok(code) => std::process::exit(code),
+                     Err(err) => {
+                         log::info!("error running start function: {err}");
++                        // This process's stderr is the container's, so the
++                        // error, with its cause chain and the wasm backtrace
++                        // of a trap, ends up in the container log
++                        // (kubectl logs) and not only in the shim's log.
++                        eprintln!("Error: {err:?}");
+                         std::process::exit(137)
+                     }
+                 };
 diff --git a/crates/containerd-shim-wasmtime/src/http_proxy.rs b/crates/containerd-shim-wasmtime/src/http_proxy.rs
 index 54a33567..a8e036a0 100644
 --- a/crates/containerd-shim-wasmtime/src/http_proxy.rs
@@ -2641,7 +2657,7 @@ index 54a33567..a8e036a0 100644
  
          let task = self.tracker.spawn(async move {
 diff --git a/crates/containerd-shim-wasmtime/src/instance.rs b/crates/containerd-shim-wasmtime/src/instance.rs
-index 0c48e947..ceb8e1e1 100644
+index 0c48e947..7a122e2e 100644
 --- a/crates/containerd-shim-wasmtime/src/instance.rs
 +++ b/crates/containerd-shim-wasmtime/src/instance.rs
 @@ -8,13 +8,13 @@ use containerd_shim_wasm::sandbox::context::{
@@ -2673,7 +2689,7 @@ index 0c48e947..ceb8e1e1 100644
      {
          // This is heuristic but seems to work
          exports
-@@ -59,15 +59,25 @@ pub struct WasmtimeSandbox {
+@@ -59,15 +59,28 @@ pub struct WasmtimeSandbox {
      cancel: CancellationToken,
  }
  
@@ -2690,6 +2706,9 @@ index 0c48e947..ceb8e1e1 100644
 +    // (`std::thread` on wasm32-wasip3), which are off by default in wasmtime.
 +    config.wasm_component_model_async(true);
 +    config.wasm_component_model_threading(true);
++    // A trap's backtrace names source files and lines when the .wasm has
++    // DWARF debug info, whatever WASMTIME_BACKTRACE_DETAILS the shim sees.
++    config.wasm_backtrace_details(wasmtime::WasmBacktraceDetails::Enable);
 +    config
 +}
 +
@@ -2706,7 +2725,7 @@ index 0c48e947..ceb8e1e1 100644
  
          if use_pooling_allocator_by_default() {
              let cfg = wasmtime::PoolingAllocationConfig::default();
-@@ -76,6 +86,7 @@ impl Default for WasmtimeSandbox {
+@@ -76,6 +89,7 @@ impl Default for WasmtimeSandbox {
  
          Self {
              engine: wasmtime::Engine::new(&config)
@@ -2714,7 +2733,7 @@ index 0c48e947..ceb8e1e1 100644
                  .context("failed to create wasmtime engine")
                  .unwrap(),
              cancel: CancellationToken::new(),
-@@ -111,12 +122,12 @@ impl WasiView for WasiPreview2Ctx {
+@@ -111,12 +125,12 @@ impl WasiView for WasiPreview2Ctx {
  }
  
  impl WasiHttpView for WasiPreview2Ctx {
@@ -2733,7 +2752,7 @@ index 0c48e947..ceb8e1e1 100644
      }
  }
  
-@@ -133,13 +144,7 @@ impl Shim for WasmtimeShim {
+@@ -133,13 +147,7 @@ impl Shim for WasmtimeShim {
  
      #[allow(refining_impl_trait)]
      async fn compiler() -> Option<WasmtimeCompiler> {
@@ -2748,7 +2767,7 @@ index 0c48e947..ceb8e1e1 100644
  
          let engine = wasmtime::Engine::new(&config)
              .expect("failed to create wasmtime precompilation engine");
-@@ -262,7 +267,7 @@ impl WasmtimeSandbox {
+@@ -262,7 +270,7 @@ impl WasmtimeSandbox {
                  log::info!("Found HTTP proxy target");
                  let mut linker = component::Linker::new(&self.engine);
                  wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
@@ -2757,7 +2776,7 @@ index 0c48e947..ceb8e1e1 100644
  
                  let pre = linker.instantiate_pre(&component)?;
                  log::info!("pre-instantiate_pre");
-@@ -277,13 +282,29 @@ impl WasmtimeSandbox {
+@@ -277,13 +285,29 @@ impl WasmtimeSandbox {
                  let wasi_ctx = WasiPreview2Ctx::new(ctx)?;
                  let (mut store, linker) = store_for_context(&self.engine, wasi_ctx)?;
  
@@ -2794,7 +2813,7 @@ index 0c48e947..ceb8e1e1 100644
                          anyhow::anyhow!(
                              "failed to run component targeting `wasi:cli/command` world"
                          )
-@@ -303,7 +324,10 @@ impl WasmtimeSandbox {
+@@ -303,7 +327,10 @@ impl WasmtimeSandbox {
                  ))?;
  
                  log::debug!("running exported function {func:?} {start_func:?}");
@@ -2806,7 +2825,7 @@ index 0c48e947..ceb8e1e1 100644
              }
          };
  
-@@ -408,6 +432,7 @@ fn store_for_context<T: WasiView + 'static>(
+@@ -408,6 +435,7 @@ fn store_for_context<T: WasiView + 'static>(
      log::debug!("init linker");
      let mut linker = component::Linker::new(engine);
      wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
@@ -2814,7 +2833,7 @@ index 0c48e947..ceb8e1e1 100644
  
      Ok((store, linker))
  }
-@@ -418,8 +443,6 @@ fn wasi_builder(ctx: &impl RuntimeContext) -> Result<WasiCtxBuilder, anyhow::Err
+@@ -418,8 +446,6 @@ fn wasi_builder(ctx: &impl RuntimeContext) -> Result<WasiCtxBuilder, anyhow::Err
      // https://github.com/containerd/runwasi/issues/413
      log::debug!("building WASI context");
  
@@ -2823,7 +2842,7 @@ index 0c48e947..ceb8e1e1 100644
      let envs = envs_from_ctx(ctx);
  
      let mut builder = WasiCtxBuilder::new();
-@@ -431,7 +454,7 @@ fn wasi_builder(ctx: &impl RuntimeContext) -> Result<WasiCtxBuilder, anyhow::Err
+@@ -431,7 +457,7 @@ fn wasi_builder(ctx: &impl RuntimeContext) -> Result<WasiCtxBuilder, anyhow::Err
          .allow_tcp(true)
          .allow_udp(true)
          .allow_ip_name_lookup(true)
@@ -2832,7 +2851,7 @@ index 0c48e947..ceb8e1e1 100644
  
      log::debug!("WASI context built successfully");
      Ok(builder)
-@@ -489,6 +512,18 @@ impl IntoErrorCode for Result<i32> {
+@@ -489,6 +515,18 @@ impl IntoErrorCode for Result<i32> {
      }
  }
  
