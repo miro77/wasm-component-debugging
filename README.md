@@ -82,18 +82,22 @@ programs without it. `cargo run` adds it (`runner` in `.cargo/config.toml`).
 ## Container
 
 `build-container.sh` puts the threads demo (`threads-demo`) into a container
-image with no base image: a release build of the demo (170 KB), a stripped
-wasmtime and the glibc libraries that wasmtime links to. The image is about
-50 MB, 16.5 MB compressed, almost all of it wasmtime.
+image with no base image and two files: a wasmtime that can only run
+precompiled components (6 MB, statically linked) and the demo, compiled ahead
+of time to machine code for any x86-64 CPU (470 KB). The image is about
+9 MB, 2.75 MB compressed. It is an ordinary Linux image for amd64 hosts and
+needs no Wasm support in Docker.
 
 ```sh
 ./build-container.sh                 # image threads-demo:latest; or give a name
 docker run --rm threads-demo a b     # arguments go to the demo
 ```
 
-It uses the `wasmtime` on `PATH`, or `WASMTIME`. The build context is
-assembled in `target/container`, from `container/Dockerfile`. Debugging does
-not work in the container.
+The first run builds that wasmtime from source with `cargo install`, about
+5 minutes, into `target/container`. The demo is compiled by the `wasmtime`
+on `PATH`, or `WASMTIME`, which must have the same version, 50.0.1
+(`WASMTIME_VERSION` changes it): a precompiled component loads only in the
+wasmtime version that compiled it. Debugging does not work in the container.
 
 ## Debug in VS Code
 
