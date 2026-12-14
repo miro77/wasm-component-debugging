@@ -55,8 +55,14 @@ fi
 docker build --quiet -t "$image" -f shim/Dockerfile.build shim >/dev/null
 mkdir -p "$out/cargo-home"
 # Runs as the calling user so that the files it writes are not owned by root.
+# Rootless Docker maps container root to the calling user already, and a
+# --user there would map to a subordinate uid that cannot read $src.
 # RUSTUP_TOOLCHAIN: the image's Rust, not the one rust-toolchain.toml names.
-docker run --rm --user "$(id -u):$(id -g)" \
+user_args=(--user "$(id -u):$(id -g)")
+if docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless; then
+  user_args=()
+fi
+docker run --rm "${user_args[@]}" \
   -v "$src:/src" -v "$out:/out" -w /src \
   -e CARGO_HOME=/out/cargo-home -e CARGO_TARGET_DIR=/out/build \
   -e RUSTUP_TOOLCHAIN=1.100 \
