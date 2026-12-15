@@ -179,6 +179,24 @@ else
     fi
   done
 fi
+# StarlingMonkey Debugger 0.2.1 does not tell VS Code that it can evaluate
+# hovers, so hovering a JavaScript variable shows only its type, never its
+# value. One line in its debug adapter turns that on (original kept as
+# extension.js.orig). An extension update undoes it: run setup.sh again.
+for dir in "$HOME"/.vscode/extensions "$HOME"/.vscode-server/extensions; do
+  js="$dir/bytecodealliance.starlingmonkey-debugger-0.2.1/dist/extension.js"
+  [ -f "$js" ] || continue
+  name="StarlingMonkey Debugger hover patch ($dir)"
+  anchor='^      supportsBreakpointLocationsRequest: true$'
+  if grep -q 'supportsEvaluateForHovers: true' "$js"; then ok "$name"
+  elif [ "$(grep -c "$anchor" "$js")" != 1 ]; then
+    echo "  skipped  $name: extension.js is not as expected, not patched"
+  elif $check_only; then miss "$name"; else
+    step "$name"
+    cp "$js" "$js.orig"
+    sed -i "s/$anchor/&,\n      supportsEvaluateForHovers: true/" "$js"
+  fi
+done
 
 echo "System tools (not installed by this script)"
 for t in docker kubectl k3s; do

@@ -68,6 +68,14 @@ VS Code extensions (also listed in `.vscode/extensions.json`):
 - Python Debugger (`ms-python.debugpy`), for Python
 - StarlingMonkey Debugger (`bytecodealliance.starlingmonkey-debugger`), for JavaScript
 
+StarlingMonkey Debugger 0.2.1 does not offer hover values to VS Code, so
+hovering a JavaScript variable while stopped shows only its type
+(`text: any`). `./setup.sh` patches one line of the installed extension
+(`dist/extension.js`, in `~/.vscode/extensions` or
+`~/.vscode-server/extensions`) to turn them on; the original stays next to
+it as `extension.js.orig`. Reload the VS Code window afterwards. An update
+of the extension undoes the patch: run `./setup.sh` again.
+
 ## Build and run
 
 The two Rust-only demos:
@@ -283,6 +291,9 @@ terminal that runs wasmtime (see `python/text_tools.py`).
 enabled. The StarlingMonkey Debugger extension starts wasmtime itself, with
 the command in `.vscode/settings.json`, which goes through `debug-server.sh`
 so that LLDB can attach to the same run.
+Hovering a variable shows its value with the setup.sh patch (see
+Requirements); without it, use the Variables or Watch pane or the Debug
+Console.
 
 The details are in the comments of `.vscode/launch.json`,
 `.vscode/tasks.json`, `.vscode/settings.json` and the scripts.
