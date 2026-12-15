@@ -30,6 +30,9 @@
 #   git -C <dir> diff -- crates/gdbstub-component > debugger/multi-memory.patch
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# rustup's cargo, also where ~/.cargo/bin is not on PATH (a VS Code task
+# started from the desktop, for example).
+command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
 
 # The wasmtime to build for is the one debug-server.sh uses.
 eval "$(grep -m1 '^WASMTIME=' debug-server.sh)"

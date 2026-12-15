@@ -11,6 +11,9 @@
 # In the chain, each component calls the next one.
 set -euo pipefail
 cd "$(dirname "$0")"
+# rustup's cargo, also where ~/.cargo/bin is not on PATH (a VS Code task
+# started from the desktop, for example).
+command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
 
 WASI_SDK="${WASI_SDK:-wasi-sdk}"  # the link in the project folder, see .cargo/config.toml
 # The wit-bindgen (0.24) and wac (0.6) on PATH predate WASI 0.3.

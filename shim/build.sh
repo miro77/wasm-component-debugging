@@ -34,6 +34,9 @@
 # (not gdbstub.wasm, which this script copies in.)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# rustup's cargo, also where ~/.cargo/bin is not on PATH (a VS Code task
+# started from the desktop, for example).
+command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
 
 # runwasi main as of 2026-06-12, the day containerd-shim-wasmtime v0.6.1 was
 # released (its tag is a different commit, 5a8fc8e).

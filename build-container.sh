@@ -17,6 +17,9 @@
 # PATH) must have the version of the one in the image, WASMTIME_VERSION.
 set -euo pipefail
 cd "$(dirname "$0")"
+# rustup's cargo, also where ~/.cargo/bin is not on PATH (a VS Code task
+# started from the desktop, for example).
+command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
 
 image="${1:-threads-demo:latest}"
 WASMTIME="${WASMTIME:-$(command -v wasmtime)}"
